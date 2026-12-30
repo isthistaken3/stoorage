@@ -1,0 +1,1 @@
+Remember to move this repo to another Github account so you can use Adsense for that new subdomain!
