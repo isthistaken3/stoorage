@@ -4,12 +4,13 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+import json
 import mimetypes
 
 HOST = "0.0.0.0"  # Listens on localhost and all network interfaces.
 PORT = 1111
 ROOT = Path(__file__).resolve().parent / "public"  # Same folder wrangler.jsonc publishes.
-PAGES = ("donate", "support")
+PAGES = ("donate", "interest", "support")
 SECTIONS = ("features", "security", "pricing", "about")  # Now part of the home page.
 ROUTES = {"/": "/index.html", "/home": "/index.html"}
 ROUTES.update({f"/{page}": f"/{page}.html" for page in PAGES})
@@ -37,6 +38,28 @@ class StoorageHandler(SimpleHTTPRequestHandler):
         """Map clean routes to HTML; the base class safely resolves the rest."""
         route = urlsplit(path).path.rstrip("/") or "/"
         return super().translate_path(ROUTES.get(route, path))
+
+    def do_POST(self):
+        """Refuse form submissions: only the Worker can reach the database.
+
+        To test the form for real, run "npx wrangler dev" instead of this server.
+        """
+        if urlsplit(self.path).path.rstrip("/") != "/api/interest":
+            self.send_error(404)
+            return
+        # Read and discard the answers so the browser gets the reply cleanly.
+        self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536))
+        self.close_connection = True
+        body = json.dumps({
+            "ok": False,
+            "message": "This is a local preview without a database, so your answers were not saved. "
+                       "Run \"npx wrangler dev\" to test the form.",
+        }).encode()
+        self.send_response(503)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def list_directory(self, path):
         self.send_error(404)

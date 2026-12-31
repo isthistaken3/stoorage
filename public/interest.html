@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Sign up for early access to Stoorage, an independent cloud-storage project in development.">
+  <meta name="theme-color" content="#0f1113">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Early access | Stoorage</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/script.js" defer></script>
+  <script src="/interest.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="navbar container" aria-label="Main navigation">
+      <button class="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links"><span></span><span></span><span></span></button>
+      <div class="nav-links" id="nav-links">
+        <a href="/">Home</a>
+        <a href="/interest" aria-current="page">Early access</a>
+        <a href="/support">Support</a>
+        <a href="/donate" class="donate-link">Donate</a>
+      </div>
+      <a class="brand" href="/" aria-label="Stoorage home">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28">
+        <span>stoorage</span>
+      </a>
+      <div class="theme-picker">
+        <button class="theme-toggle" type="button" aria-label="Change theme" aria-expanded="false" aria-controls="theme-menu"><span class="theme-icon" aria-hidden="true"></span></button>
+        <div class="theme-menu" id="theme-menu" role="group" aria-label="Theme" hidden>
+          <button type="button" data-theme-option="light" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Light</button>
+          <button type="button" data-theme-option="dark" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Dark</button>
+          <button type="button" data-theme-option="system" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>System</button>
+        </div>
+      </div>
+    </nav>
+  </header>
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <span class="section-label">EARLY ACCESS</span>
+        <h1>Get early access<br><span class="accent">to Stoorage.</span></h1>
+        <p>Stoorage is an independent cloud-storage project currently in development. I'm looking for a small group of people interested in trying it out, sharing feedback, and helping shape what it becomes.</p>
+        <p>If you're interested in having a simpler place to store your files, I'd love to hear from you.</p>
+      </div>
+    </section>
+    <section class="page-content container interest-layout">
+      <aside class="bonus" aria-labelledby="bonus-title">
+        <span class="plan-status">Early-tester offer</span>
+        <h2 id="bonus-title">Early tester bonus: <span class="accent">5 GB of free storage.</span></h2>
+        <div class="bonus-bar" aria-hidden="true"><span>2 GB standard</span><span>+ 3 GB bonus</span></div>
+        <p>Early testers will receive an additional 3 GB of storage on top of the standard 2 GB free allowance. You'll also have an opportunity to influence upcoming features and provide feedback directly to the developer.</p>
+        <p class="bonus-note">This form is only an expression of interest. It doesn't create an account, and storage isn't available yet. The bonus is an offer for the early testing period, not a permanent allowance.</p>
+      </aside>
+      <div class="form-card">
+        <form id="interest-form" action="/api/interest" method="post">
+          <p class="form-intro">Questions are required unless marked optional.</p>
+          <noscript><p class="form-status" data-tone="error">This form needs JavaScript. Please turn it on and reload the page to sign up.</p></noscript>
+          <div class="field-pair">
+            <div class="field" data-field="name">
+              <label class="field-label" for="name">Name</label>
+              <input id="name" name="name" type="text" autocomplete="name" maxlength="100" required aria-describedby="name-error">
+              <p class="field-error" id="name-error" hidden></p>
+            </div>
+            <div class="field" data-field="email">
+              <label class="field-label" for="email">Email address</label>
+              <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="email-error">
+              <p class="field-error" id="email-error" hidden></p>
+            </div>
+          </div>
+          <fieldset class="field" data-field="intended_use" aria-describedby="intended_use-error">
+            <legend class="field-label">What would you primarily use Stoorage for?</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="intended_use" value="personal_files" required><span>Personal files and documents</span></label>
+              <label class="choice"><input type="radio" name="intended_use" value="photos_videos" required><span>Photos and videos</span></label>
+              <label class="choice"><input type="radio" name="intended_use" value="computer_backups" required><span>Computer backups</span></label>
+              <label class="choice"><input type="radio" name="intended_use" value="work_projects" required><span>Work and projects</span></label>
+              <label class="choice"><input type="radio" name="intended_use" value="something_else" required><span>Something else</span></label>
+            </div>
+            <p class="field-error" id="intended_use-error" hidden></p>
+          </fieldset>
+          <fieldset class="field" data-field="storage_needed" aria-describedby="storage_needed-error">
+            <legend class="field-label">Approximately how much storage would you need?</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="storage_needed" value="under_1_gb" required><span>Less than 1 GB</span></label>
+              <label class="choice"><input type="radio" name="storage_needed" value="1_to_5_gb" required><span>1–5 GB</span></label>
+              <label class="choice"><input type="radio" name="storage_needed" value="5_to_20_gb" required><span>5–20 GB</span></label>
+              <label class="choice"><input type="radio" name="storage_needed" value="20_to_100_gb" required><span>20–100 GB</span></label>
+              <label class="choice"><input type="radio" name="storage_needed" value="over_100_gb" required><span>More than 100 GB</span></label>
+              <label class="choice"><input type="radio" name="storage_needed" value="not_sure" required><span>Not sure yet</span></label>
+            </div>
+            <p class="field-error" id="storage_needed-error" hidden></p>
+          </fieldset>
+          <div class="field" data-field="current_provider">
+            <label class="field-label" for="current_provider">What cloud-storage service do you currently use? <span class="optional">Optional</span></label>
+            <select id="current_provider" name="current_provider" aria-describedby="current_provider-error">
+              <option value="">Choose one</option>
+              <option value="google_drive">Google Drive</option>
+              <option value="onedrive">OneDrive</option>
+              <option value="dropbox">Dropbox</option>
+              <option value="icloud">iCloud</option>
+              <option value="backblaze">Backblaze</option>
+              <option value="another_service">Another service</option>
+              <option value="none">I don't currently use cloud storage</option>
+            </select>
+            <p class="field-error" id="current_provider-error" hidden></p>
+          </div>
+          <div class="field" data-field="motivation">
+            <label class="field-label" for="motivation">What interests you about Stoorage? <span class="optional">Optional</span></label>
+            <textarea id="motivation" name="motivation" rows="3" maxlength="500" aria-describedby="motivation-error"></textarea>
+            <p class="field-error" id="motivation-error" hidden></p>
+          </div>
+          <fieldset class="field" data-field="wants_to_test" aria-describedby="wants_to_test-error">
+            <legend class="field-label">Would you be willing to test an early version and provide feedback? <span class="optional">Optional</span></legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="wants_to_test" value="yes"><span>Yes</span></label>
+              <label class="choice"><input type="radio" name="wants_to_test" value="maybe"><span>Maybe</span></label>
+              <label class="choice"><input type="radio" name="wants_to_test" value="no"><span>No</span></label>
+            </div>
+            <p class="field-error" id="wants_to_test-error" hidden></p>
+          </fieldset>
+          <!-- Spam trap: hidden from people, so only bots fill it in. -->
+          <div class="form-trap" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+          <p class="form-consent">When you submit this form, your answers are saved and your email address will be used to contact you about early access and testing.</p>
+          <p class="form-status" id="form-status" role="status" hidden></p>
+          <!-- Turned on by interest.js, which is what sends the form. -->
+          <button class="button button-primary" type="submit" disabled>Join the early-access list</button>
+        </form>
+        <div class="form-done" id="form-done" tabindex="-1" hidden>
+          <span class="form-done-mark" aria-hidden="true">✓</span>
+          <h2>You're on the list.</h2>
+          <p>Thanks for signing up. Your answers have been saved, and I'll email you about early access when there's something to try.</p>
+          <p>There's no account to set up and nothing else to do for now.</p>
+          <a class="text-link" href="/">Back to the homepage <span>→</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand footer-brand" href="/" aria-label="Stoorage home"><img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28"><span>stoorage</span></a>
+      <span class="footer-note">A simpler place for your files.</span>
+      <span class="copyright">© <span data-year>2026</span> Stoorage</span>
+    </div>
+  </footer>
+</body>
+</html>

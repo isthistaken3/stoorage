@@ -51,6 +51,7 @@
   --blue-tint: #1c2838;
   --green: #86bd9b;
   --green-tint: #1b2b21;
+  --danger: #ff9a8f;
   --orbit: #33271f;
   --orbit-outer: #241d18;
   --shadow: rgba(0, 0, 0, 0.45);
@@ -81,6 +82,7 @@
   --blue-tint: #edf3fb;
   --green: #639273;
   --green-tint: #edf5ef;
+  --danger: #b3261e;
   --orbit: #f5e9e0;
   --orbit-outer: #faf3ee;
   --shadow: rgba(30, 35, 40, 0.12);
@@ -176,7 +178,8 @@ button {
   border-radius: 10px;
   color: var(--muted);
   font-size: 14px;
-  font-family: "Segoe bold", sans-serif;
+  font-family: "Segoe regular", Arial, sans-serif;
+  font-weight: 400;
   transition: color 0.2s, background-color 0.2s;
 }
 
@@ -818,6 +821,20 @@ h1 span,
   line-height: 1.8;
 }
 
+.dark-band-copy {
+  max-width: 390px;
+}
+
+.dark-band-copy .button {
+  margin-top: 24px;
+}
+
+.inline-link {
+  color: var(--rust);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .page-hero {
   padding-block: 82px 60px;
   background: linear-gradient(var(--bg), var(--warm-from));
@@ -935,6 +952,255 @@ h1 span,
   font-size: 32px;
   letter-spacing: -0.3px;
   line-height: 1.25;
+}
+
+/* Early-access page */
+.interest-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 40px;
+  align-items: start;
+}
+
+.bonus,
+.form-card {
+  padding: 29px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.bonus {
+  position: sticky;
+  top: 100px;
+  border-color: var(--warm-line);
+  background: var(--warm);
+}
+
+.bonus h2 {
+  margin-bottom: 20px;
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+.bonus h2 .accent {
+  display: block;
+}
+
+.bonus p {
+  color: var(--warm-ink);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.bonus .bonus-note {
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--warm-line);
+  font-size: 13px;
+}
+
+/* Drawn to scale: 2 GB and 3 GB. */
+.bonus-bar {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 3px;
+  margin-bottom: 20px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bonus-bar span {
+  padding: 9px 12px;
+  border-radius: 9px 3px 3px 9px;
+  color: var(--rust);
+  background: var(--tint);
+}
+
+.bonus-bar span:last-child {
+  border-radius: 3px 9px 9px 3px;
+  color: var(--button-ink);
+  background: orange;
+}
+
+.form-intro,
+.form-consent {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form-intro {
+  margin-bottom: 24px;
+}
+
+.form-consent {
+  margin-bottom: 18px;
+}
+
+.field {
+  min-width: 0;
+  margin: 0 0 26px;
+  padding: 0;
+  border: 0;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 9px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.optional {
+  margin-left: 4px;
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* 16px text stops iOS from zooming in when a field is tapped. */
+.field input:not([type="radio"]),
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--bg);
+  font: inherit;
+}
+
+.field textarea {
+  display: block;
+  resize: vertical;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice {
+  position: relative;
+  cursor: pointer;
+}
+
+/* The real radio button covers its label, so clicks and keyboard focus work as usual. */
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice span {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.choice:hover span {
+  background: var(--hover);
+}
+
+.choice input:checked + span {
+  border-color: var(--orange);
+  color: var(--rust);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--orange);
+}
+
+.choice input:focus-visible + span {
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
+}
+
+.field-error {
+  margin: 7px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.field.has-error input:not([type="radio"]),
+.field.has-error select,
+.field.has-error textarea,
+.field.has-error .choice span {
+  border-color: var(--danger);
+}
+
+.form-status {
+  margin-bottom: 18px;
+  padding: 13px 16px;
+  border: 1px solid var(--warm-line);
+  border-radius: 10px;
+  color: var(--warm-ink);
+  background: var(--warm);
+  font-size: 14px;
+}
+
+.form-status[data-tone="error"] {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: transparent;
+}
+
+.form-card .button {
+  cursor: pointer;
+}
+
+.form-card .button:disabled {
+  opacity: 0.6;
+  cursor: default;
+  transform: none;
+}
+
+.form-trap {
+  position: absolute;
+  left: -9999px;
+}
+
+.form-done {
+  padding-block: 20px;
+}
+
+.form-done:focus {
+  outline: none;
+}
+
+.form-done-mark {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border-radius: 50%;
+  color: var(--green);
+  background: var(--green-tint);
+  font-size: 22px;
+}
+
+.form-done p {
+  color: var(--muted);
+  font-size: 15px;
 }
 
 /* Floating section menu on the home page */
@@ -1062,6 +1328,15 @@ h1 span,
     justify-content: center;
     flex-wrap: wrap;
     padding-block: 18px;
+  }
+
+  .interest-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .bonus {
+    position: static;
   }
 }
 
@@ -1191,6 +1466,19 @@ h1 span,
 
   .page-content {
     padding-block: 50px 75px;
+  }
+
+  .bonus,
+  .form-card {
+    padding: 22px;
+  }
+
+  .field-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .form-card .button {
+    width: 100%;
   }
 
   .cta-inner {
