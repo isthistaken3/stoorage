@@ -2,11 +2,8 @@ STOORAGE TO-DO
 Last updated: December 31, 2026
 
 NOW
-[ ] Turn on Google sign-in. Follow google-setup.md (free).
-    - Create the Google credentials.
-    - In Cloudflare, open the Worker named "get" > Settings > Variables and Secrets.
-    - Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, both with the type Secret.
-    - Test at https://get.stoorage.workers.dev/account
+[ ] Try Google sign-in for real at https://get.stoorage.workers.dev/account
+    It's turned on. Follow step 4 of google-setup.md.
 
 [ ] Turn on Microsoft sign-in. Follow microsoft-setup.md.
     - Optional. It's free, but Microsoft will probably ask for a card to check who you are.
@@ -44,5 +41,5 @@ LATER
 DONE
 [x] December 31, 2026: Created the account and storage tables in the live database.
 [x] December 31, 2026: Built sign-in with passkeys, email codes and password resets.
-[x] December 31, 2026: Built Google sign-in. It's waiting for the credentials above.
-[x] December 31, 2026: Built Microsoft sign-in for personal accounts. Also waiting for credentials.
+[x] December 31, 2026: Built Google sign-in, and the credentials are saved in Cloudflare.
+[x] December 31, 2026: Built Microsoft sign-in for personal accounts. It's waiting for credentials.
