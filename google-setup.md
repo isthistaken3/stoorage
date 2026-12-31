@@ -83,6 +83,6 @@ public to sign in. Until Google verifies the branding, its sign-in page shows
 | `redirect_uri_mismatch` from Google | The address in step 2.4 must match exactly |
 | No Google button | Check both secret names, and that they're on the Worker `get` |
 | "That email already has an account" | Sign in the way you did before, then choose **Connect Google** |
-| "That sign-in didn't work" | The client secret is probably wrong. Create a new one and save it again |
+| "That sign-in didn't work. Please try again." | The client secret is probably wrong. Create a new one and save it again |
 
 If you move to a new domain, add `https://NEW-DOMAIN/api/auth/callback/google` in step 2.4 first.

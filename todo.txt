@@ -8,6 +8,13 @@ NOW
     - Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, both with the type Secret.
     - Test at https://get.stoorage.workers.dev/account
 
+[ ] Turn on Microsoft sign-in. Follow microsoft-setup.md.
+    - Optional. It's free, but Microsoft will probably ask for a card to check who you are.
+      Skip it if you don't want that.
+    - Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET to the Worker "get" as Secrets.
+    - The secret expires. Write the date here: ____________
+      Create a new one before then, or Microsoft sign-in stops working.
+
 WAITING ON BREVO (it isn't verifying accounts right now)
 [ ] Turn on email sign-up and password resets. Until then, both stay off.
     1. Try again at https://www.brevo.com (free plan, 300 emails a day).
@@ -28,8 +35,7 @@ BEFORE TELLING PEOPLE ABOUT ACCOUNTS
 [ ] Publish the Google app so anyone can use it (google-setup.md, step 5).
 
 LATER
-[ ] Decide whether to turn on Microsoft sign-in.
-[ ] Get your own domain. Then add the new Google callback address, and tell people to add
+[ ] Get your own domain. Then add the new Google and Microsoft callback addresses, and tell people to add
     their passkeys again, because passkeys only work on the address where they were made.
 [ ] Raise early testers' storage to 5 GB. New accounts start with 2 GB.
 [ ] Remove the home IP address from server.py. The GitHub repository is public.
@@ -39,3 +45,4 @@ DONE
 [x] December 31, 2026: Created the account and storage tables in the live database.
 [x] December 31, 2026: Built sign-in with passkeys, email codes and password resets.
 [x] December 31, 2026: Built Google sign-in. It's waiting for the credentials above.
+[x] December 31, 2026: Built Microsoft sign-in for personal accounts. Also waiting for credentials.

@@ -20,7 +20,7 @@ const MESSAGES = {
   access_denied: "Sign-in was canceled.",
   state_mismatch: "That sign-in took too long or was started in another browser. Please try again.",
   email_not_verified: "That account's email address isn't confirmed. Please confirm it with the provider first.",
-  email_does_not_match: "Please choose the account that has the same email address as this one.",
+  email_not_found: "That account doesn't have an email address, so it can't be used here.",
   account_already_linked_to_different_user: "That account is already connected to a different Stoorage account.",
   unable_to_create_session: "This account can't sign in right now.",
 };

@@ -35,34 +35,34 @@ const discardUnconfirmedSignUp = (DB: AuthEnv["DB"], email: string) =>
   ).bind(email).run();
 
 /**
- * Makes Google sign-in check everything OpenID Connect allows for. Better Auth already checks the
- * state and PKCE; this adds a one-time nonce, and verifies the signature, issuer, audience and
- * expiry of the identity token Google returns.
+ * Makes Google and Microsoft sign-in check everything OpenID Connect allows for. Better Auth already
+ * checks the state and PKCE; this adds a one-time nonce, and verifies the signature, issuer, audience
+ * and expiry of the identity token that comes back.
  */
-const strictGoogle = (DB: AuthEnv["DB"]): BetterAuthPlugin => ({
-  id: "strict-google",
+const strictProviders = (DB: AuthEnv["DB"]): BetterAuthPlugin => ({
+  id: "strict-providers",
   init: (ctx) => ({
     context: {
-      socialProviders: ctx.socialProviders.map((google) => google.id !== "google" ? google : {
-        ...google,
+      socialProviders: ctx.socialProviders.map((provider) => ({
+        ...provider,
         requiresIdTokenNonce: true,
-        async createAuthorizationURL(data) {
-          const url = new URL(await google.createAuthorizationURL(data));
+        async createAuthorizationURL(data: Parameters<typeof provider.createAuthorizationURL>[0]) {
+          const url = new URL(await provider.createAuthorizationURL(data));
           url.searchParams.set("nonce", data.idTokenNonce!);
           return url;
         },
-        async getUserInfo(token) {
+        async getUserInfo(token: Parameters<typeof provider.getUserInfo>[0]) {
           const { idToken, expectedIdTokenNonce } = token;
           if (!idToken || !expectedIdTokenNonce) return null;
-          if (!(await verifyProviderIdToken(google, idToken, expectedIdTokenNonce))) return null;
+          if (!(await verifyProviderIdToken(provider, idToken, expectedIdTokenNonce))) return null;
 
-          const info = await google.getUserInfo(token);
+          const info = await provider.getUserInfo(token);
           if (!info?.user.email) return info;
           const email = info.user.email.toLowerCase();
-          if (info.user.emailVerified === true) await discardUnconfirmedSignUp(DB, email);
+          if (info.user.emailVerified === true || provider.id === "microsoft") await discardUnconfirmedSignUp(DB, email);
           return { ...info, user: { ...info.user, name: info.user.name || email.split("@")[0] } };
         },
-      }),
+      })),
     },
   }),
 });
@@ -92,9 +92,11 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
         storageLimitBytes: { type: "number", bigint: true, fieldName: "storage_limit_bytes", input: false, required: false },
         lastLoginAt: { type: "date", fieldName: "last_login_at", input: false, required: false },
       },
-      // Google or Microsoft must have confirmed the email before it can start a new account here.
+      // Google must have confirmed the email before it can start a new account. Microsoft never says
+      // whether it has, so those accounts are saved with email_verified = 0 and rely on Microsoft's
+      // permanent ID. Nothing may treat an unconfirmed email as proof of who someone is.
       validateUserInfo: ({ user, source }) =>
-        source.action === "create-user" && source.method === "oauth" && !user.emailVerified
+        source.action === "create-user" && source.oauth?.providerId === "google" && !user.emailVerified
           ? { error: "email_not_verified" }
           : undefined,
     },
@@ -109,8 +111,9 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
         accessToken: "access_token", refreshToken: "refresh_token", idToken: "id_token",
         accessTokenExpiresAt: "access_token_expires_at", refreshTokenExpiresAt: "refresh_token_expires_at", ...TIMES,
       },
-      // Never join accounts just because the email matches: people connect Google or Microsoft while signed in.
-      accountLinking: { disableImplicitLinking: true },
+      // Never join accounts just because the email matches: people connect Google or Microsoft while
+      // signed in. That proves they own both, so the two emails may differ or be unconfirmed.
+      accountLinking: { disableImplicitLinking: true, allowDifferentEmails: true, trustedProviders: ["microsoft"] },
     },
     // Where a failed Google or Microsoft sign-in ends up; account.js explains the ?error= it adds.
     onAPIError: { errorURL: `${origin}/account` },
@@ -133,12 +136,21 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
       maxPasswordLength: 128,
       revokeSessionsOnPasswordReset: true,
     },
-    emailVerification: { sendOnSignUp: true, autoSignInAfterVerification: true },
+    // Email sign-ups always get a code. Setting sendOnSignUp would also email new Microsoft users.
+    emailVerification: { autoSignInAfterVerification: true },
     socialProviders: {
       ...(google && { google }),
       // "consumers" is personal Microsoft accounts only: a work account's email can be set to
-      // anything by whoever runs that organization.
-      ...(microsoft && { microsoft: { ...microsoft, tenantId: "consumers" } }),
+      // anything by whoever runs that organization. The scopes are the minimum for signing in.
+      ...(microsoft && {
+        microsoft: {
+          ...microsoft,
+          tenantId: "consumers",
+          disableDefaultScope: true,
+          scope: ["openid", "profile", "email"],
+          disableProfilePhoto: true,
+        },
+      }),
     },
 
     hooks: {
@@ -159,6 +171,14 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
 
         if (ctx.path === "/email-otp/send-verification-otp" && ctx.body?.type !== "email-verification") {
           throw new APIError("BAD_REQUEST", { message: "That kind of code isn't available." });
+        }
+
+        // An unconfirmed email might belong to someone else, so it can't be used to get into an
+        // account. The reply is the same either way, so it doesn't reveal who has an account.
+        if (ctx.path === "/email-otp/request-password-reset") {
+          const user = await DB.prepare("SELECT email_verified AS verified FROM users WHERE email = ?")
+            .bind(email).first<{ verified: number }>();
+          if (user?.verified !== 1) return ctx.json({ success: true });
         }
 
         // A code proves who owns the inbox, not who chose the password. Without this check,
@@ -200,7 +220,7 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
     },
 
     plugins: [
-      strictGoogle(DB),
+      strictProviders(DB),
       emailOTP({
         otpLength: 6,
         expiresIn: 600,
