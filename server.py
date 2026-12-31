@@ -8,7 +8,7 @@ import mimetypes
 
 HOST = "0.0.0.0"  # Listens on localhost and all network interfaces.
 PORT = 1111
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent / "public"  # Same folder wrangler.jsonc publishes.
 PAGES = ("donate", "support")
 SECTIONS = ("features", "security", "pricing", "about")  # Now part of the home page.
 ROUTES = {"/": "/index.html", "/home": "/index.html"}

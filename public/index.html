@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Stoorage is an independent cloud-storage project: a simpler, clearer place to keep your files.">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#0f1113">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Home | Stoorage</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <script src="/script.js" defer></script>
 </head>
@@ -19,9 +21,17 @@
         <a href="/donate" class="donate-link">Donate</a>
       </div>
       <a class="brand" href="#top" aria-label="Stoorage home">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28">
         <span>stoorage</span>
       </a>
+      <div class="theme-picker">
+        <button class="theme-toggle" type="button" aria-label="Change theme" aria-expanded="false" aria-controls="theme-menu"><span class="theme-icon" aria-hidden="true"></span></button>
+        <div class="theme-menu" id="theme-menu" role="group" aria-label="Theme" hidden>
+          <button type="button" data-theme-option="light" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Light</button>
+          <button type="button" data-theme-option="dark" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Dark</button>
+          <button type="button" data-theme-option="system" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>System</button>
+        </div>
+      </div>
     </nav>
   </header>
   <main>
@@ -105,7 +115,7 @@
   </details>
   <footer class="site-footer">
     <div class="container footer-inner">
-      <a class="brand footer-brand" href="#top" aria-label="Stoorage home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>stoorage</span></a>
+      <a class="brand footer-brand" href="#top" aria-label="Stoorage home"><img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28"><span>stoorage</span></a>
       <span class="footer-note">A simpler place for your files.</span>
       <span class="copyright">© <span data-year>2026</span> Stoorage</span>
     </div>

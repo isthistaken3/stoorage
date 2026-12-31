@@ -14,6 +14,47 @@ document.querySelector(".nav-links").addEventListener("click", (event) => {
 
 document.querySelector("[data-year]").textContent = new Date().getFullYear();
 
+// Theme picker. theme.js applies and stores the choice; this runs the menu.
+const themePicker = document.querySelector(".theme-picker");
+const themeToggle = themePicker.querySelector(".theme-toggle");
+const themeMenu = themePicker.querySelector(".theme-menu");
+
+const setThemeMenuOpen = (open) => {
+  themeToggle.setAttribute("aria-expanded", String(open));
+  themeMenu.hidden = !open;
+};
+
+const showThemeChoice = () => {
+  const { themeChoice } = document.documentElement.dataset;
+  themeToggle.setAttribute("aria-label", `Change theme (current: ${themeChoice})`);
+  for (const option of themeMenu.querySelectorAll("[data-theme-option]")) {
+    option.setAttribute("aria-pressed", String(option.dataset.themeOption === themeChoice));
+  }
+};
+
+showThemeChoice();
+document.addEventListener("themechange", showThemeChoice);
+
+themeToggle.addEventListener("click", () => setThemeMenuOpen(themeMenu.hidden));
+
+themeMenu.addEventListener("click", (event) => {
+  const option = event.target.closest("[data-theme-option]");
+  if (!option) return;
+  saveTheme(option.dataset.themeOption);
+  setThemeMenuOpen(false);
+  themeToggle.focus();
+});
+
+document.addEventListener("click", (event) => {
+  if (!themePicker.contains(event.target)) setThemeMenuOpen(false);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || themeMenu.hidden) return;
+  setThemeMenuOpen(false);
+  themeToggle.focus();
+});
+
 // Close the "Jump to" menu after choosing a section, clicking elsewhere, or pressing Escape.
 const jumpMenu = document.querySelector(".jump");
 

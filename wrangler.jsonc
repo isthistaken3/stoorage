@@ -4,8 +4,8 @@
   "main": "index.ts",
   "compatibility_date": "2026-12-01",
   "assets": {
-    // .assetsignore controls which files in this folder are published.
-    "directory": ".",
+    // Everything in public/ is published; everything outside it stays private.
+    "directory": "./public",
     "binding": "ASSETS",
     // index.ts owns the URLs, so turn off Cloudflare's own .html handling.
     "html_handling": "none",
