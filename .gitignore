@@ -1,2 +1,6 @@
 # Wrangler cache and the local test database (may contain sign-ups).
 .wrangler/
+
+# Installed packages and local secrets.
+node_modules/
+.dev.vars*

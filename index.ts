@@ -1,10 +1,13 @@
-/** Stoorage Cloudflare Worker: clean URL routing, matching server.py, and the early-access form. */
-interface Env {
+/** Stoorage Cloudflare Worker: clean URL routing, matching server.py, the early-access form, and sign-in. */
+import { authMethods, isLocal, type AuthEnv } from "./auth-server";
+
+export { AuthServer } from "./auth-server";
+
+interface Env extends AuthEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
-  DB: {
-    prepare(query: string): {
-      bind(...values: (string | null)[]): { run(): Promise<{ success: boolean; meta: { changes: number } }> };
-    };
+  AUTH: {
+    idFromName(name: string): object;
+    get(id: object, options?: { locationHint?: string }): { fetch(request: Request): Promise<Response> };
   };
   INTEREST_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
@@ -16,6 +19,7 @@ const PAGES = new Map([
   ["/support", "/support.html"],
   ["/donate", "/donate.html"],
   ["/interest", "/interest.html"],
+  ["/account", "/account.html"],
 ]);
 
 /** Old URL -> its new address. */
@@ -24,6 +28,7 @@ const REDIRECTS = new Map([
   ["/support.html", "/support"],
   ["/donate.html", "/donate"],
   ["/interest.html", "/interest"],
+  ["/account.html", "/account"],
 ]);
 
 // These pages are now sections of the home page.
@@ -158,12 +163,38 @@ async function submitInterest(request: Request, env: Env): Promise<Response> {
   }
 }
 
+/** /api/auth/*: sign-in requests, all handled by AuthServer. */
+async function handleAuth(request: Request, env: Env): Promise<Response> {
+  if (Number(request.headers.get("Content-Length")) > 64_000) return fail(413, "That request is too long.");
+  try {
+    // "enam" (eastern North America) is where the D1 database is.
+    const server = env.AUTH.get(env.AUTH.idFromName("auth"), { locationHint: "enam" });
+    const result = await server.fetch(request);
+    const response = new Response(result.body, result);
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    return response;
+  } catch (error) {
+    console.error("Sign-in request failed:", error);
+    return fail(503, "Sign-in isn't available right now. Please try again in a few minutes.");
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const route = url.pathname.replace(/\/+$/, "") || "/";
 
     if (route === "/api/interest") return submitInterest(request, env);
+
+    // Passwords and session cookies must never travel unencrypted.
+    const isAuth = url.pathname.startsWith("/api/auth/");
+    if ((isAuth || route === "/account") && url.protocol === "http:" && !isLocal(url)) {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
+    if (isAuth) return handleAuth(request, env);
+    if (route === "/api/auth-methods") return reply(200, authMethods(env, url));
 
     const redirect = REDIRECTS.get(route);
     if (redirect) {
@@ -174,7 +205,12 @@ export default {
 
     const page = PAGES.get(route);
     if (page) {
-      return env.ASSETS.fetch(new Request(new URL(page, url), request));
+      const response = await env.ASSETS.fetch(new Request(new URL(page, url), request));
+      if (route !== "/account") return response;
+      // Stops other sites from showing the account page in a frame and tricking people into clicking.
+      const framed = new Response(response.body, response);
+      framed.headers.set("X-Frame-Options", "DENY");
+      return framed;
     }
 
     // Styles, scripts and fonts; anything unknown is a 404.

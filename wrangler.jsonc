@@ -12,7 +12,7 @@
     "not_found_handling": "none",
     "run_worker_first": true
   },
-  // Early-access sign-ups. The tables are defined in migrations/.
+  // Early-access sign-ups, accounts and files. The tables are defined in migrations/.
   "d1_databases": [
     {
       "binding": "DB",
@@ -21,6 +21,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Runs sign-in (auth-server.ts). Free Workers get too little processing time to check passwords.
+  "durable_objects": {
+    "bindings": [{ "name": "AUTH", "class_name": "AuthServer" }]
+  },
+  // Durable Object history, not D1. Never edit a tag that has been deployed; add a new one.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthServer"] }],
   // Limits sign-ups to 5 a minute per visitor. The namespace ID is any number not
   // used by another rate limiter on this Cloudflare account.
   "ratelimits": [
