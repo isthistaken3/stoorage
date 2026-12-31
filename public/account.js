@@ -17,6 +17,12 @@ const MESSAGES = {
   SIGN_UP_MISMATCH: "Those details don't match a new account. If you've signed up before, try signing in or resetting your password.",
   SESSION_NOT_FRESH: "For your security, please sign out and in again before doing that.",
   account_not_linked: "That email already has an account. Sign in the way you did before, then connect the other account from this page.",
+  access_denied: "Sign-in was canceled.",
+  state_mismatch: "That sign-in took too long or was started in another browser. Please try again.",
+  email_not_verified: "That account's email address isn't confirmed. Please confirm it with the provider first.",
+  email_does_not_match: "Please choose the account that has the same email address as this one.",
+  account_already_linked_to_different_user: "That account is already connected to a different Stoorage account.",
+  unable_to_create_session: "This account can't sign in right now.",
 };
 
 const showMessage = (message = "", tone = "error") => {
@@ -86,8 +92,12 @@ const refresh = async () => {
   show("account");
   const [accounts] = await Promise.all([api("/list-accounts"), showPasskeys()]);
   for (const provider of ["google", "microsoft"]) {
-    document.querySelector(`[data-action="link-${provider}"]`).hidden =
-      !methods[provider] || accounts.some((account) => account.providerId === provider);
+    const button = document.querySelector(`[data-action="link-${provider}"]`);
+    const connected = accounts.some((account) => account.providerId === provider);
+    button.hidden = !methods[provider] && !connected;
+    button.disabled = connected;
+    const name = provider === "google" ? "Google" : "Microsoft";
+    button.querySelector("span").textContent = connected ? `${name} is connected` : `Connect ${name}`;
   }
 };
 

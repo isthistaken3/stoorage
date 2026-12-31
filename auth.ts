@@ -1,7 +1,8 @@
 /** Better Auth settings. Only loaded inside AuthServer (auth-server.ts), never for ordinary pages. */
 import { passkey } from "@better-auth/passkey";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { verifyProviderIdToken } from "better-auth/oauth2";
 import { emailOTP } from "better-auth/plugins";
 import type { AuthEnv } from "./auth-server";
 
@@ -18,6 +19,53 @@ interface AuthOptions {
 
 // Better Auth's names -> the column names in migrations/0002_create_accounts_and_storage.sql.
 const TIMES = { createdAt: "created_at", updatedAt: "updated_at" };
+
+const NO_TOKENS = {
+  accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null,
+};
+
+/**
+ * Deletes a sign-up that was never confirmed, so that it can't block the email's real owner.
+ * Accounts that are confirmed, or that use Google or Microsoft, are never touched.
+ */
+const discardUnconfirmedSignUp = (DB: AuthEnv["DB"], email: string) =>
+  DB.prepare(
+    `DELETE FROM users WHERE email = ? AND email_verified = 0 AND NOT EXISTS
+       (SELECT 1 FROM auth_identities WHERE user_id = users.id AND provider_id <> 'credential')`,
+  ).bind(email).run();
+
+/**
+ * Makes Google sign-in check everything OpenID Connect allows for. Better Auth already checks the
+ * state and PKCE; this adds a one-time nonce, and verifies the signature, issuer, audience and
+ * expiry of the identity token Google returns.
+ */
+const strictGoogle = (DB: AuthEnv["DB"]): BetterAuthPlugin => ({
+  id: "strict-google",
+  init: (ctx) => ({
+    context: {
+      socialProviders: ctx.socialProviders.map((google) => google.id !== "google" ? google : {
+        ...google,
+        requiresIdTokenNonce: true,
+        async createAuthorizationURL(data) {
+          const url = new URL(await google.createAuthorizationURL(data));
+          url.searchParams.set("nonce", data.idTokenNonce!);
+          return url;
+        },
+        async getUserInfo(token) {
+          const { idToken, expectedIdTokenNonce } = token;
+          if (!idToken || !expectedIdTokenNonce) return null;
+          if (!(await verifyProviderIdToken(google, idToken, expectedIdTokenNonce))) return null;
+
+          const info = await google.getUserInfo(token);
+          if (!info?.user.email) return info;
+          const email = info.user.email.toLowerCase();
+          if (info.user.emailVerified === true) await discardUnconfirmedSignUp(DB, email);
+          return { ...info, user: { ...info.user, name: info.user.name || email.split("@")[0] } };
+        },
+      }),
+    },
+  }),
+});
 
 export function createAuth({ env, origin, secret, emailEnabled, sendCode }: AuthOptions) {
   const { DB } = env;
@@ -44,6 +92,11 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
         storageLimitBytes: { type: "number", bigint: true, fieldName: "storage_limit_bytes", input: false, required: false },
         lastLoginAt: { type: "date", fieldName: "last_login_at", input: false, required: false },
       },
+      // Google or Microsoft must have confirmed the email before it can start a new account here.
+      validateUserInfo: ({ user, source }) =>
+        source.action === "create-user" && source.method === "oauth" && !user.emailVerified
+          ? { error: "email_not_verified" }
+          : undefined,
     },
     session: {
       modelName: "sessions",
@@ -56,10 +109,11 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
         accessToken: "access_token", refreshToken: "refresh_token", idToken: "id_token",
         accessTokenExpiresAt: "access_token_expires_at", refreshTokenExpiresAt: "refresh_token_expires_at", ...TIMES,
       },
-      encryptOAuthTokens: true,
       // Never join accounts just because the email matches: people connect Google or Microsoft while signed in.
       accountLinking: { disableImplicitLinking: true },
     },
+    // Where a failed Google or Microsoft sign-in ends up; account.js explains the ?error= it adds.
+    onAPIError: { errorURL: `${origin}/account` },
     verification: { modelName: "auth_verifications", fields: { expiresAt: "expires_at", ...TIMES } },
 
     rateLimit: {
@@ -95,11 +149,12 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
           if (typeof ctx.body?.name !== "string" || !ctx.body.name.trim() || ctx.body.name.length > 100) {
             throw new APIError("BAD_REQUEST", { code: "INVALID_NAME", message: "Please enter a name under 100 characters." });
           }
-          // Start over if an earlier sign-up with this email was never confirmed.
-          await DB.prepare(
-            `DELETE FROM users WHERE email = ? AND email_verified = 0 AND NOT EXISTS
-               (SELECT 1 FROM auth_identities WHERE user_id = users.id AND provider_id <> 'credential')`,
-          ).bind(email).run();
+          await discardUnconfirmedSignUp(DB, email);
+        }
+
+        // The site always uses the redirect flow, which has the state and nonce checks.
+        if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.idToken) {
+          throw new APIError("BAD_REQUEST", { message: "That way of signing in isn't available." });
         }
 
         if (ctx.path === "/email-otp/send-verification-otp" && ctx.body?.type !== "email-verification") {
@@ -124,6 +179,11 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
       }),
     },
     databaseHooks: {
+      // Google and Microsoft are only used to sign in, so their access tokens are never kept.
+      account: {
+        create: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
+        update: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
+      },
       session: {
         create: {
           before: async (session) => {
@@ -140,6 +200,7 @@ export function createAuth({ env, origin, secret, emailEnabled, sendCode }: Auth
     },
 
     plugins: [
+      strictGoogle(DB),
       emailOTP({
         otpLength: 6,
         expiresIn: 600,

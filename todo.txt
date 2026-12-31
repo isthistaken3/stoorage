@@ -1,0 +1,41 @@
+STOORAGE TO-DO
+Last updated: December 31, 2026
+
+NOW
+[ ] Turn on Google sign-in. Follow google-setup.md (free).
+    - Create the Google credentials.
+    - In Cloudflare, open the Worker named "get" > Settings > Variables and Secrets.
+    - Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, both with the type Secret.
+    - Test at https://get.stoorage.workers.dev/account
+
+WAITING ON BREVO (it isn't verifying accounts right now)
+[ ] Turn on email sign-up and password resets. Until then, both stay off.
+    1. Try again at https://www.brevo.com (free plan, 300 emails a day).
+    2. Add a sender email address in Brevo and confirm it.
+    3. Create an API key in Brevo.
+    4. In Cloudflare, open the Worker named "get" > Settings > Variables and Secrets.
+       Add both with the type Secret:
+         BREVO_API_KEY = the API key
+         EMAIL_FROM    = the sender address you confirmed
+    5. Create an account at https://get.stoorage.workers.dev/account and check that the
+       code arrives. Look in spam too.
+    6. Test "Forgot your password?" as well.
+
+BEFORE TELLING PEOPLE ABOUT ACCOUNTS
+[ ] Add a "Sign in" link to the site's menu. Nothing links to /account yet.
+[ ] Update the home and support pages, which still say accounts aren't open.
+[ ] Write a privacy policy. Google asks for one before it shows your app's name.
+[ ] Publish the Google app so anyone can use it (google-setup.md, step 5).
+
+LATER
+[ ] Decide whether to turn on Microsoft sign-in.
+[ ] Get your own domain. Then add the new Google callback address, and tell people to add
+    their passkeys again, because passkeys only work on the address where they were made.
+[ ] Raise early testers' storage to 5 GB. New accounts start with 2 GB.
+[ ] Remove the home IP address from server.py. The GitHub repository is public.
+[ ] Check whether the old Worker named "stoorage" is still needed. Git pushes only update "get".
+
+DONE
+[x] December 31, 2026: Created the account and storage tables in the live database.
+[x] December 31, 2026: Built sign-in with passkeys, email codes and password resets.
+[x] December 31, 2026: Built Google sign-in. It's waiting for the credentials above.
