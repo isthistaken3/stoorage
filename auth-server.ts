@@ -9,16 +9,26 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { DurableObject } from "cloudflare:workers";
 import type { createAuth, EmailType, Guard } from "./auth";
 
+/** The parts of Cloudflare's D1 database interface that this project uses. */
+export interface Database {
+  prepare(query: string): Statement;
+  batch<T = Record<string, unknown>>(statements: Statement[]): Promise<Result<T>[]>;
+}
+interface Statement {
+  bind(...values: (string | number | null)[]): Statement;
+  run(): Promise<Result<unknown>>;
+  all<T>(): Promise<Result<T>>;
+  first<T>(): Promise<T | null>;
+}
+interface Result<T> {
+  success: boolean;
+  results: T[];
+  meta: { changes: number };
+}
+
 /** Everything except DB is optional, and is added as a Secret in the Cloudflare dashboard. */
 export interface AuthEnv {
-  DB: {
-    prepare(query: string): {
-      bind(...values: (string | null)[]): {
-        run(): Promise<{ success: boolean; meta: { changes: number } }>;
-        first<T>(): Promise<T | null>;
-      };
-    };
-  };
+  DB: Database;
   BREVO_API_KEY?: string;
   EMAIL_FROM?: string;
   GOOGLE_CLIENT_ID?: string;
@@ -85,6 +95,14 @@ export class AuthServer extends DurableObject<AuthEnv> {
     if (!note.problem) return response;
     const { status, message } = note.problem;
     return Response.json({ code: "EMAIL_NOT_SENT", message }, { status });
+  }
+
+  /** Who a session cookie belongs to. Called by the file API, for people whose account is active. */
+  async whoIs(cookie: string, address: string): Promise<{ id: string; role: string } | null> {
+    const auth = await this.authFor(new URL(address));
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }), query: { disableRefresh: true } });
+    const user = session?.user as { id: string; role?: string; accountStatus?: string } | undefined;
+    return user?.accountStatus === "active" ? { id: user.id, role: user.role ?? "user" } : null;
   }
 
   private async authFor(url: URL) {

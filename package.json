@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@better-auth/passkey": "1.7.32",
+    "aws4fetch": "1.0.20",
     "better-auth": "1.7.32"
   }
 }

@@ -1,8 +1,20 @@
 STOORAGE TO-DO
 Last updated: December 31, 2026
 
+GUIDES (each one lists the steps for you to do)
+  Backblaze setup:           https://github.com/isthistaken3/stoorage/blob/main/backblaze-setup.md
+  Microsoft sign-in setup:   https://github.com/isthistaken3/stoorage/blob/main/microsoft-setup.md
+  Google sign-in setup:      https://github.com/isthistaken3/stoorage/blob/main/google-setup.md
+  Recovering an account:     https://github.com/isthistaken3/stoorage/blob/main/account-recovery.md
+  Recovering files and data: https://github.com/isthistaken3/stoorage/blob/main/storage-recovery.md
+
 NOW
-[ ] Turn on Microsoft sign-in. Follow microsoft-setup.md.
+[ ] Turn on file storage. Follow https://github.com/isthistaken3/stoorage/blob/main/backblaze-setup.md
+    - Steps 1 to 4: create the bucket and key, set spending caps to $0, and add the five B2_ secrets to "get".
+    - Step 5: make yourself an administrator, so you get the storage warnings.
+    - Step 6: test it with files you don't mind losing.
+    - Step 7 (optional): let big files go straight to Backblaze.
+[ ] Turn on Microsoft sign-in. Follow https://github.com/isthistaken3/stoorage/blob/main/microsoft-setup.md
     - Optional. It's free, but Microsoft will probably ask for a card to check who you are.
       Skip it if you don't want that.
     - Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET to the Worker "get" as Secrets.
@@ -24,8 +36,13 @@ WAITING ON BREVO (it isn't verifying accounts right now)
     If Brevo still won't verify you, try https://www.mailjet.com instead (free, 200 emails a day,
     works with a single confirmed address). The code would need a small change, so ask for it.
 
+EVERY WEEK, ONCE FILE STORAGE IS ON
+[ ] Download the latest database backup from the Administrator section of the Files page. Keep it somewhere private.
+[ ] Check there that the daily check says 0 missing and 0 unexplained.
+
 BEFORE TELLING PEOPLE ABOUT ACCOUNTS
-[ ] Add a "Sign in" link to the site's menu. Nothing links to /account yet.
+[ ] Decide how many people to let in. If everyone fills their 2 GB, there's only room for 4 people in 9.5 GB.
+[ ] Add a "Sign in" link to the site's menu. Nothing links to /account or /files yet.
 [ ] Update the home and support pages, which still say accounts aren't open.
 [ ] Write a privacy policy. Google asks for one before it shows your app's name.
 [ ] Ask a friend to sign in with Google, to be sure it works for other people.
@@ -46,3 +63,5 @@ DONE
 [x] December 31, 2026: Built Microsoft sign-in for personal accounts. It's waiting for credentials.
 [x] December 31, 2026: Built password confirmation, changing passwords, stronger limits on guessing,
     and account-recovery.md. Waiting for Brevo.
+[x] December 31, 2026: Built file storage with Backblaze B2: uploads, folders, recycle bin, older versions,
+    the 2 GB allowance, the 9.5 GB limit, daily checks and backups. Waiting for the B2 secrets.

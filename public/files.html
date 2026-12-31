@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Your files on Stoorage.">
+  <meta name="theme-color" content="#0f1113">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Files | Stoorage</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/script.js" defer></script>
+  <script src="/files.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="navbar container" aria-label="Main navigation">
+      <button class="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links"><span></span><span></span><span></span></button>
+      <div class="nav-links" id="nav-links">
+        <a href="/">Home</a>
+        <a href="/interest">Early access</a>
+        <a href="/support">Support</a>
+        <a href="/donate" class="donate-link">Donate</a>
+      </div>
+      <a class="brand" href="/" aria-label="Stoorage home">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28">
+        <span>stoorage</span>
+      </a>
+      <div class="theme-picker">
+        <button class="theme-toggle" type="button" aria-label="Change theme" aria-expanded="false" aria-controls="theme-menu"><span class="theme-icon" aria-hidden="true"></span></button>
+        <div class="theme-menu" id="theme-menu" role="group" aria-label="Theme" hidden>
+          <button type="button" data-theme-option="light" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Light</button>
+          <button type="button" data-theme-option="dark" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Dark</button>
+          <button type="button" data-theme-option="system" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>System</button>
+        </div>
+      </div>
+    </nav>
+  </header>
+  <main>
+    <section class="page-content container files-layout" id="drop-zone">
+      <noscript><p class="form-status" data-tone="error">Files need JavaScript. Please turn it on and reload the page.</p></noscript>
+      <div class="files-top">
+        <h1 id="title">Your files</h1>
+        <div class="files-usage" id="usage" hidden>
+          <progress id="usage-bar" max="1" value="0" aria-labelledby="usage-text"></progress>
+          <p id="usage-text"></p>
+        </div>
+      </div>
+
+      <p class="notice" id="service-full" role="alert" hidden><strong>New uploads are paused.</strong> Stoorage as a whole has run out of room. This isn't about your own allowance, and your files are safe. You can still open, download and delete them. <a href="/donate">Help pay for more storage</a></p>
+      <ul class="files-notices" id="notices" hidden></ul>
+      <p class="form-status" id="files-status" role="status" hidden></p>
+      <div class="form-card" id="closed" hidden><p id="closed-text"></p><a class="text-link" href="/account">Go to your account <span>→</span></a></div>
+
+      <div id="files" hidden>
+        <div class="files-tools" id="tools">
+          <button class="button button-primary" type="button" data-action="choose-files">Upload files</button>
+          <button class="button button-plain" type="button" data-action="choose-folder">Upload a folder</button>
+          <button class="button button-plain" type="button" data-action="new-folder">New folder</button>
+          <button class="button button-plain" type="button" data-action="open-trash">Recycle bin</button>
+        </div>
+        <div class="files-tools" id="trash-tools" hidden>
+          <button class="button button-plain" type="button" data-action="close-trash">Back to your files</button>
+          <button class="button button-plain" type="button" data-action="empty-trash">Empty the recycle bin</button>
+        </div>
+        <input type="file" id="pick-files" multiple hidden>
+        <input type="file" id="pick-folder" webkitdirectory hidden>
+
+        <section class="files-uploads" id="uploads" aria-label="Uploads" hidden>
+          <ul id="upload-list"></ul>
+          <button type="button" class="link-button" data-action="clear-uploads">Clear finished</button>
+        </section>
+
+        <nav class="files-path" id="path" aria-label="Folder"></nav>
+        <p class="files-note" id="note"></p>
+        <ul class="files-list" id="list"></ul>
+        <button class="button button-plain" type="button" id="more" data-action="more" hidden>Show more</button>
+        <p class="files-drop" aria-hidden="true">Drop to upload here</p>
+      </div>
+
+      <details class="files-admin" id="admin" hidden>
+        <summary>Administrator</summary>
+        <p id="admin-totals"></p>
+        <p id="admin-check"></p>
+        <div class="files-tools">
+          <button class="button button-plain" type="button" data-action="check-now">Check storage now</button>
+          <a class="button button-plain" href="/api/admin/backup" download>Download the latest database backup</a>
+        </div>
+        <form id="admin-limits" class="files-limits">
+          <label>Warning (GB) <input name="warning" type="number" min="0" max="9.5" step="any" required></label>
+          <label>Urgent (GB) <input name="urgent" type="number" min="0" max="9.5" step="any" required></label>
+          <label>Stop uploads (GB) <input name="limit" type="number" min="0" max="9.5" step="any" required></label>
+          <button class="button button-plain" type="submit">Save</button>
+        </form>
+        <ul class="files-list" id="admin-users"></ul>
+      </details>
+    </section>
+
+    <dialog class="files-dialog" id="dialog" aria-labelledby="dialog-title">
+      <form method="dialog">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-text"></p>
+        <div id="dialog-body"></div>
+        <label class="files-check" id="dialog-all" hidden><input type="checkbox"> Do the same for the rest</label>
+        <div class="files-tools" id="dialog-buttons"></div>
+      </form>
+    </dialog>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand footer-brand" href="/" aria-label="Stoorage home"><img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28"><span>stoorage</span></a>
+      <span class="footer-note">A simpler place for your files.</span>
+      <span class="copyright">© <span data-year>2026</span> Stoorage</span>
+    </div>
+  </footer>
+</body>
+</html>

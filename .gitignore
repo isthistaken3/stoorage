@@ -4,3 +4,4 @@
 # Installed packages and local secrets.
 node_modules/
 .dev.vars*
+!.dev.vars.example

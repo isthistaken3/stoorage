@@ -1,13 +1,15 @@
-/** Stoorage Cloudflare Worker: clean URL routing, matching server.py, the early-access form, and sign-in. */
+/** Stoorage Cloudflare Worker: clean URL routing, matching server.py, the early-access form, sign-in and files. */
 import { authMethods, isLocal, type AuthEnv } from "./auth-server";
+import { handleStorage, isStorageRoute, type StorageEnv } from "./storage";
 
 export { AuthServer } from "./auth-server";
+export { StorageJobs } from "./storage-jobs";
 
-interface Env extends AuthEnv {
+interface Env extends AuthEnv, Omit<StorageEnv, "AUTH"> {
   ASSETS: { fetch(request: Request): Promise<Response> };
   AUTH: {
     idFromName(name: string): object;
-    get(id: object, options?: { locationHint?: string }): { fetch(request: Request): Promise<Response> };
+    get(id: object, options?: { locationHint?: string }): { fetch(request: Request): Promise<Response> } & ReturnType<StorageEnv["AUTH"]["get"]>;
   };
   INTEREST_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
@@ -20,6 +22,7 @@ const PAGES = new Map([
   ["/donate", "/donate.html"],
   ["/interest", "/interest.html"],
   ["/account", "/account.html"],
+  ["/files", "/files.html"],
 ]);
 
 /** Old URL -> its new address. */
@@ -29,6 +32,7 @@ const REDIRECTS = new Map([
   ["/donate.html", "/donate"],
   ["/interest.html", "/interest"],
   ["/account.html", "/account"],
+  ["/files.html", "/files"],
 ]);
 
 // These pages are now sections of the home page.
@@ -181,19 +185,21 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     const route = url.pathname.replace(/\/+$/, "") || "/";
 
     if (route === "/api/interest") return submitInterest(request, env);
 
-    // Passwords and session cookies must never travel unencrypted.
+    // Passwords, files and session cookies must never travel unencrypted.
     const isAuth = url.pathname.startsWith("/api/auth/");
-    if ((isAuth || route === "/account") && url.protocol === "http:" && !isLocal(url)) {
+    const isPrivate = route === "/account" || route === "/files";
+    if ((isAuth || isPrivate || isStorageRoute(url.pathname)) && url.protocol === "http:" && !isLocal(url)) {
       url.protocol = "https:";
       return Response.redirect(url.href, 308);
     }
     if (isAuth) return handleAuth(request, env);
+    if (isStorageRoute(url.pathname)) return handleStorage(request, env, ctx, url);
     if (route === "/api/auth-methods") return reply(200, authMethods(env, url));
 
     const redirect = REDIRECTS.get(route);
@@ -206,8 +212,8 @@ export default {
     const page = PAGES.get(route);
     if (page) {
       const response = await env.ASSETS.fetch(new Request(new URL(page, url), request));
-      if (route !== "/account") return response;
-      // Stops other sites from showing the account page in a frame and tricking people into clicking.
+      if (!isPrivate) return response;
+      // Stops other sites from showing these pages in a frame and tricking people into clicking.
       const framed = new Response(response.body, response);
       framed.headers.set("X-Frame-Options", "DENY");
       return framed;

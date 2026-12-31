@@ -1,0 +1,16 @@
+# EXAMPLE ONLY. These are placeholders, not real credentials. This file is public on GitHub, so never
+# put real values here. The site treats XXXXXXXX as "not set up".
+#
+# To test with Backblaze on your own computer, copy this file to ".dev.vars" (which Git ignores) and
+# replace the X's there. The live site doesn't use either file. See backblaze-setup.md.
+
+# The bucket's Endpoint, such as s3.us-east-005.backblazeb2.com
+B2_ENDPOINT="XXXXXXXX"
+# The middle part of the endpoint, such as us-east-005
+B2_REGION="XXXXXXXX"
+# The bucket's name
+B2_BUCKET="XXXXXXXX"
+# The application key's keyID
+B2_KEY_ID="XXXXXXXX"
+# The application key's applicationKey, which Backblaze shows only once
+B2_APPLICATION_KEY="XXXXXXXX"

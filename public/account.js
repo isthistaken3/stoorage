@@ -62,7 +62,7 @@ const api = async (path, body) => {
   throw Object.assign(new Error(message), { code: result?.code });
 };
 
-const formatBytes = (bytes) => `${Number((bytes / 1024 ** 3).toFixed(2))} GB`;
+const formatBytes = (bytes) => `${Number((bytes / 1e9).toFixed(2))} GB`;
 
 const showPasskeys = async () => {
   const passkeys = await api("/passkey/list-user-passkeys");

@@ -21,12 +21,19 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Runs sign-in (auth-server.ts). Free Workers get too little processing time to check passwords.
   "durable_objects": {
-    "bindings": [{ "name": "AUTH", "class_name": "AuthServer" }]
+    "bindings": [
+      // Runs sign-in (auth-server.ts). Free Workers get too little processing time to check passwords.
+      { "name": "AUTH", "class_name": "AuthServer" },
+      // Cleans up, checks and backs up file storage in the background (storage-jobs.ts).
+      { "name": "STORAGE_JOBS", "class_name": "StorageJobs" }
+    ]
   },
   // Durable Object history, not D1. Never edit a tag that has been deployed; add a new one.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthServer"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AuthServer"] },
+    { "tag": "v2", "new_sqlite_classes": ["StorageJobs"] }
+  ],
   // Limits sign-ups to 5 a minute per visitor. The namespace ID is any number not
   // used by another rate limiter on this Cloudflare account.
   "ratelimits": [
@@ -34,6 +41,12 @@
       "name": "INTEREST_LIMITER",
       "namespace_id": "1001",
       "simple": { "limit": 5, "period": 60 }
+    },
+    // The file API: 600 requests a minute for each person.
+    {
+      "name": "STORAGE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 600, "period": 60 }
     }
   ]
 }
