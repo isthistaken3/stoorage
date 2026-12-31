@@ -1,0 +1,15 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "stoorage",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // .assetsignore controls which files in this folder are published.
+    "directory": ".",
+    "binding": "ASSETS",
+    // index.ts owns the URLs, so turn off Cloudflare's own .html handling.
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  }
+}

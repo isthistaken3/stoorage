@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Stoorage is an independent cloud-storage project: a simpler, clearer place to keep your files.">
+  <meta name="theme-color" content="#ffffff">
+  <title>Home | Stoorage</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/script.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="navbar container" aria-label="Main navigation">
+      <button class="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links"><span></span><span></span><span></span></button>
+      <div class="nav-links" id="nav-links">
+        <a href="#top" aria-current="page">Home</a>
+        <a href="/support">Support</a>
+        <a href="/donate" class="donate-link">Donate</a>
+      </div>
+      <a class="brand" href="#top" aria-label="Stoorage home">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+        <span>stoorage</span>
+      </a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero container" id="top">
+      <div class="hero-copy"><span class="eyebrow">A fresh take on cloud storage</span><h1>Your files deserve<br><span>a place of their own.</span></h1><p>A simpler way to keep your digital life together. Less clutter, more clarity, and room for what matters.</p><div class="actions"><a class="button button-primary" href="#features">Explore Stoorage <span>→</span></a><a class="text-link" href="#why-stoorage">Why Stoorage <span>↓</span></a></div><p class="hero-note">A better home for the files that matter.</p></div>
+      <div class="hero-art" aria-label="Illustration of a simple file dashboard"><div class="art-orbit"></div><div class="dashboard"><div class="dash-top"><span class="dash-logo">stoorage</span><span>YOUR SPACE</span><span class="dash-avatar">S</span></div><div class="dash-heading"><div><small>OVERVIEW</small><h2>Your files</h2></div><span class="dash-filter">All files⌄</span></div><div class="dash-callout"><span class="dash-symbol">↗</span><div><strong>Your space, your way.</strong><small>A little room for everything.</small></div></div><div class="dash-subhead">Recent files <span>View all →</span></div><div class="dash-file"><span class="file-tile">▤</span><span><strong>Project notes</strong><small>Document · Just now</small></span><span>···</span></div><div class="dash-file"><span class="file-tile blue">▧</span><span><strong>Weekend photos</strong><small>Images · Yesterday</small></span><span>···</span></div><div class="dash-file"><span class="file-tile green">▤</span><span><strong>Ideas and plans</strong><small>Document · Monday</small></span><span>···</span></div></div><div class="float-note"><span>✓</span> Keep everything in its place</div></div>
+    </section>
+    <section class="trust-strip"><div class="container trust-inner"><strong>Storage should feel simple.</strong><span>Clear by design</span><span>Built around your files</span><span>Room to grow</span></div></section>
+    <section class="section container" id="why-stoorage"><div class="section-heading"><span class="section-label">WHY STOORAGE</span><h2>Everything important.<br><span class="accent">Without the extra noise.</span></h2><p>Your storage should work around you. Stoorage is being shaped around a straightforward idea: keeping your files should be the easy part.</p></div><div class="cards"><article class="card"><div class="card-icon">⌘</div><h3>Simple to navigate</h3><p>Find your way around without digging through menus or fighting a complicated interface.</p></article><article class="card"><div class="card-icon">▱</div><h3>Your files, organized</h3><p>A clear space for the documents, photos, projects, and other things you want to keep.</p></article><article class="card"><div class="card-icon">↗</div><h3>Designed to grow</h3><p>A thoughtful foundation for a storage service that can grow alongside your needs.</p></article></div></section>
+    <section class="section section-soft" id="features">
+      <div class="container">
+        <div class="section-heading">
+          <span class="section-label">FEATURES</span>
+          <h2>Everything you need.<br><span class="accent">Nothing you don't.</span></h2>
+          <p>Stoorage is being designed around the everyday jobs people need cloud storage to do: keep files organized, make them easy to reach, and help people understand how their data is handled.</p>
+        </div>
+        <div class="content-grid">
+          <article class="content-panel"><h3>File organization</h3><p>A clear way to arrange documents, photos, videos, and project files so the things you need are easier to find.</p></article>
+          <article class="content-panel"><h3>Access across devices</h3><p>The long-term goal is to make your files available wherever you need them, with a consistent experience.</p></article>
+          <article class="content-panel"><h3>Sharing that makes sense</h3><p>Sharing should be understandable, with clear choices about who can access a file and what they can do with it.</p></article>
+          <article class="content-panel"><h3>Transparent storage</h3><p>Storage usage, account details, and important actions should be presented clearly rather than hidden behind confusing menus.</p></article>
+        </div>
+        <div class="notice">These are product goals and design principles, not a claim that every feature is currently available. This page will be updated as features are implemented and tested.</div>
+      </div>
+    </section>
+    <section class="dark-band"><div class="container dark-band-inner"><div><span class="section-label">A DIFFERENT KIND OF STORAGE</span><h2>Less time managing files.<br><span class="accent">More time using them.</span></h2></div><p>Good software shouldn't make simple things feel complicated. Stoorage is starting with a clean, understandable experience—and building from there.</p></div></section>
+    <section class="section container split" id="security">
+      <div class="section-heading">
+        <span class="section-label">SECURITY &amp; PRIVACY</span>
+        <h2>Your files are personal.<br><span class="accent">Your trust matters.</span></h2>
+        <p>Choosing a place for your files is a serious decision. Security claims should be specific, understandable, and backed by implementation—not just reassuring language.</p>
+      </div>
+      <div>
+        <div class="row-list">
+          <article><h3>Protecting account access</h3><p>Account authentication, secure sessions, and recovery procedures need to be designed to reduce unauthorized access while helping legitimate users regain access safely.</p></article>
+          <article><h3>Protecting stored data</h3><p>Encryption in transit and at rest, key management, and backup practices should be documented accurately once implemented.</p></article>
+          <article><h3>Privacy and data handling</h3><p>People should understand what information is collected, why it is needed, how long it is retained, and when it is shared.</p></article>
+          <article><h3>Reliability and recovery</h3><p>Availability, redundancy, backups, and tested recovery procedures are essential parts of a dependable storage service.</p></article>
+        </div>
+        <div class="notice">Stoorage is under development. The items above describe areas that must be addressed; they are not a representation that specific controls, certifications, or guarantees are already in place. Do not upload important or sensitive data to this development site.</div>
+      </div>
+    </section>
+    <section class="section section-warm" id="pricing">
+      <div class="container pricing-inner">
+        <div class="section-heading">
+          <span class="section-label">PRICING</span>
+          <h2>Clear pricing. <span class="accent">No surprises.</span></h2>
+          <p>Storage pricing should be easy to understand before anyone commits their files to a service. Stoorage has not announced plans or prices yet.</p>
+        </div>
+        <div class="content-grid">
+          <article class="plan-card"><span class="plan-status">In development</span><h3>Free plan</h3><p>A potential entry-level option for trying the service. Storage limits and included features have not been determined.</p></article>
+          <article class="plan-card"><span class="plan-status">In development</span><h3>Paid plans</h3><p>Any future paid plans will clearly explain storage allowances, transfer limits, features, and renewal terms before purchase.</p></article>
+        </div>
+        <div class="notice">No subscriptions are being sold through this page. Prices and plan details will be published only when they are finalized.</div>
+      </div>
+    </section>
+    <section class="section container" id="about">
+      <div class="split">
+        <div class="section-heading">
+          <span class="section-label">ABOUT STOORAGE</span>
+          <h2>A better place<br><span class="accent">for your digital life.</span></h2>
+        </div>
+        <p class="lead">Stoorage is an independent cloud-storage project with a simple ambition: make storing and managing files feel straightforward, dependable, and understandable.</p>
+      </div>
+      <div class="content-grid">
+        <article class="content-panel"><h3>Start with the essentials</h3><p>A storage service should make the basics excellent: upload, download, organize, find, and share files without unnecessary friction.</p></article>
+        <article class="content-panel"><h3>Earn trust honestly</h3><p>Trust comes from reliable engineering, clear policies, sensible defaults, and honest communication about what the service can and cannot do.</p></article>
+      </div>
+    </section>
+    <section class="cta"><div class="container cta-inner"><h2>Have a question, or want to help?</h2><div class="actions"><a class="button button-primary" href="/donate">Donate</a><a class="text-link" href="/support">Get support <span>→</span></a></div></div></section>
+  </main>
+  <details class="jump">
+    <summary>Jump to</summary>
+    <nav class="jump-links" aria-label="Sections on this page">
+      <a href="#features">Features</a>
+      <a href="#security">Security</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#about">About</a>
+      <a href="#top">Back to top</a>
+    </nav>
+  </details>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand footer-brand" href="#top" aria-label="Stoorage home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>stoorage</span></a>
+      <span class="footer-note">A simpler place for your files.</span>
+      <span class="copyright">© <span data-year>2026</span> Stoorage</span>
+    </div>
+  </footer>
+</body>
+</html>
