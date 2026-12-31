@@ -5,10 +5,12 @@ const passkeyList = document.getElementById("passkeys");
 const canUsePasskeys = Boolean(window.PublicKeyCredential?.parseCreationOptionsFromJSON);
 
 let methods = {};
+let signedInUser = null;
 // Kept only in this page's memory while a code is being entered.
 let pending = { email: "", password: "" };
 
 const MESSAGES = {
+  INVALID_PASSWORD: "Your current password isn't right.",
   INVALID_EMAIL_OR_PASSWORD: "That email and password don't match.",
   FAILED_TO_CREATE_SESSION: "This account can't sign in right now.",
   INVALID_OTP: "That code isn't right. Please check it and try again.",
@@ -29,6 +31,7 @@ const showMessage = (message = "", tone = "error") => {
   statusBox.textContent = message;
   statusBox.dataset.tone = tone;
   statusBox.hidden = !message;
+  if (message) statusBox.scrollIntoView({ block: "nearest" });
 };
 
 const show = (name) => {
@@ -76,21 +79,31 @@ const showPasskeys = async () => {
     item.append(label, remove);
     return item;
   }));
+  return passkeys.length;
 };
 
 /** Shows the account if someone is signed in, or the sign-in form if not. */
 const refresh = async () => {
   const session = await api("/get-session");
-  if (!session?.user) {
+  signedInUser = session?.user ?? null;
+  if (!signedInUser) {
     show(methods.email || methods.google || methods.microsoft ? "sign-in" : "closed");
     return;
   }
-  const { user } = session;
+  const user = signedInUser;
   document.querySelector('[data-user="name"]').textContent = user.name;
   document.querySelector('[data-user="email"]').textContent = user.email;
   document.querySelector('[data-user="storage"]').textContent = formatBytes(user.storageLimitBytes);
   show("account");
-  const [accounts] = await Promise.all([api("/list-accounts"), showPasskeys()]);
+  const [accounts, passkeyCount] = await Promise.all([api("/list-accounts"), showPasskeys()]);
+  document.getElementById("one-way-in").hidden = accounts.length + Math.min(passkeyCount, 1) > 1;
+
+  // Passwords and confirming an email both need email to be set up.
+  const hasPassword = accounts.some((account) => account.providerId === "credential");
+  document.getElementById("confirm-email").hidden = !methods.email || user.emailVerified;
+  document.getElementById("password-section").hidden = !methods.email || !(hasPassword || user.emailVerified);
+  document.getElementById("change-password").hidden = !hasPassword;
+  document.getElementById("set-password").hidden = hasPassword;
   for (const provider of ["google", "microsoft"]) {
     const button = document.querySelector(`[data-action="link-${provider}"]`);
     const connected = accounts.some((account) => account.providerId === provider);
@@ -106,6 +119,16 @@ const goToProvider = async (path, provider) => {
   location.assign(url);
 };
 
+const checkConfirmation = ({ password, confirm }) => {
+  if (password !== confirm) throw new Error("The two passwords don't match. Please type them again.");
+};
+
+const requestReset = async (email) => {
+  await api("/email-otp/request-password-reset", { email });
+  pending = { email, password: "" };
+  show("reset");
+};
+
 const SUBMIT = {
   "sign-in": async ({ email, password }) => {
     try {
@@ -119,7 +142,8 @@ const SUBMIT = {
     }
     await refresh();
   },
-  "sign-up": async ({ name, email, password }) => {
+  "sign-up": async ({ name, email, password, confirm }) => {
+    checkConfirmation({ password, confirm });
     await api("/sign-up/email", { name, email, password });
     pending = { email, password };
     show("verify");
@@ -129,14 +153,18 @@ const SUBMIT = {
     pending = { email: "", password: "" };
     await refresh();
   },
-  forgot: async ({ email }) => {
-    await api("/email-otp/request-password-reset", { email });
-    pending = { email, password: "" };
-    show("reset");
+  forgot: ({ email }) => requestReset(email),
+  "change-password": async ({ currentPassword, password, confirm }) => {
+    checkConfirmation({ password, confirm });
+    await api("/change-password", { currentPassword, newPassword: password, revokeOtherSessions: true });
+    document.getElementById("change-password").open = false;
+    showMessage("Your password has been changed, and your other devices have been signed out.", "info");
   },
-  reset: async ({ otp, password }) => {
+  reset: async ({ otp, password, confirm }) => {
+    checkConfirmation({ password, confirm });
     await api("/email-otp/reset-password", { email: pending.email, otp, password });
     pending = { email: "", password: "" };
+    signedInUser = null;
     show("sign-in");
     showMessage("Your password has been changed. You can sign in with it now.", "info");
   },
@@ -157,13 +185,19 @@ const ACTIONS = {
     const options = await api("/passkey/generate-register-options");
     const credential = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options) });
     await api("/passkey/verify-registration", { response: credential.toJSON() });
-    await showPasskeys();
+    await refresh();
     showMessage("Passkey added. You can use it next time you sign in.", "info");
+  },
+  "set-password": () => requestReset(signedInUser.email),
+  "confirm-email": async () => {
+    pending = { email: signedInUser.email, password: "" };
+    await api("/email-otp/send-verification-otp", { email: pending.email, type: "email-verification" });
+    show("verify");
   },
   "remove-passkey": async ({ id }) => {
     if (!confirm("Remove this passkey? You won't be able to sign in with it anymore.")) return;
     await api("/passkey/delete-passkey", { id });
-    await showPasskeys();
+    await refresh();
   },
   resend: async () => {
     await api("/email-otp/send-verification-otp", { email: pending.email, type: "email-verification" });
@@ -198,12 +232,12 @@ const run = async (button, task) => {
   }
 };
 
-for (const form of document.querySelectorAll("form[data-view]")) {
+for (const form of document.querySelectorAll("form[data-view], form[data-form]")) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     run(form.querySelector('[type="submit"]'), async () => {
-      await SUBMIT[form.dataset.view](data);
+      await SUBMIT[form.dataset.view ?? form.dataset.form](data);
       form.reset();
     });
   });
@@ -213,7 +247,7 @@ document.querySelector(".account-layout").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (button?.dataset.show) {
     showMessage();
-    show(button.dataset.show);
+    show(button.dataset.show === "sign-in" && signedInUser ? "account" : button.dataset.show);
   } else if (button?.dataset.action) {
     run(button, () => ACTIONS[button.dataset.action](button.dataset));
   }

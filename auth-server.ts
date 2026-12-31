@@ -7,7 +7,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { DurableObject } from "cloudflare:workers";
-import type { CodeType, createAuth } from "./auth";
+import type { createAuth, EmailType, Guard } from "./auth";
 
 /** Everything except DB is optional, and is added as a Secret in the Cloudflare dashboard. */
 export interface AuthEnv {
@@ -36,13 +36,25 @@ export const authMethods = (env: AuthEnv, url: URL) => ({
   microsoft: Boolean(env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET),
 });
 
-const HOUR = 3_600_000;
-const MAX_CODES_PER_HOUR = 5; // For each email address, so nobody's inbox can be flooded.
-const MAX_CODES_PER_DAY = 280; // Brevo's free plan stops at 300.
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const MAX_EMAILS_PER_HOUR = 5; // For each email address, so nobody's inbox can be flooded.
+const MAX_EMAILS_PER_DAY = 280; // Brevo's free plan stops at 300.
+const MAX_PASSWORDS = 10; // Wrong passwords for one account in 15 minutes, from any number of places.
+/** Email requests all take at least this long, so their speed doesn't reveal who has an account. */
+const EMAIL_REPLY_TIME = 1_200;
 
-const EMAILS: Record<CodeType, { subject: string; intro: string }> = {
-  "email-verification": { subject: "Your Stoorage code", intro: "Enter this code to confirm your email address:" },
-  "forget-password": { subject: "Reset your Stoorage password", intro: "Enter this code to choose a new password:" },
+const codeEmail = (intro: string) => (code?: string) =>
+  `${intro}\n\n${code}\n\nIt works once, for 10 minutes. If you didn't ask for it, ignore this email and don't share the code.\n`;
+
+const EMAILS: Record<EmailType, { subject: string; text(code?: string): string }> = {
+  "email-verification": { subject: "Your Stoorage code", text: codeEmail("Enter this code to confirm your email address:") },
+  "forget-password": { subject: "Reset your Stoorage password", text: codeEmail("Enter this code to choose a new password:") },
+  "existing-account": {
+    subject: "You already have a Stoorage account",
+    text: () => "Someone tried to create a Stoorage account with this email address, but it already has one.\n\n" +
+      "If it was you, sign in the way you did before, or choose \"Forgot your password?\". If it wasn't, you can ignore this email.\n",
+  },
 };
 
 type EmailProblem = { status: number; message: string };
@@ -54,13 +66,22 @@ export class AuthServer extends DurableObject<AuthEnv> {
 
   constructor(ctx: any, env: AuthEnv) {
     super(ctx, env);
+    // Every email sent in the last day, and recent requests and password attempts being counted.
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS codes_sent (email TEXT NOT NULL, sent_at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_attempts ON attempts (key, at)");
   }
 
   async fetch(request: Request): Promise<Response> {
-    const auth = await this.authFor(new URL(request.url));
+    const url = new URL(request.url);
+    const auth = await this.authFor(url);
+    const { EMAIL_PATHS } = await import("./auth");
     const note: { problem?: EmailProblem } = {};
-    const response = await this.request.run(note, () => auth.handler(request));
+    const [response] = await Promise.all([
+      this.request.run(note, () => auth.handler(request)),
+      EMAIL_PATHS.some((path) => url.pathname === `/api/auth${path}`) &&
+        new Promise((resolve) => setTimeout(resolve, EMAIL_REPLY_TIME)),
+    ]);
     if (!note.problem) return response;
     const { status, message } = note.problem;
     return Response.json({ code: "EMAIL_NOT_SENT", message }, { status });
@@ -76,7 +97,8 @@ export class AuthServer extends DurableObject<AuthEnv> {
         origin: url.origin,
         secret: this.secret(),
         emailEnabled: authMethods(this.env, url).email,
-        sendCode: (email, code, type) => this.sendCode(email, code, type, isLocal(url)),
+        sendEmail: (email, type, code) => this.sendEmail(email, type, code, isLocal(url)),
+        guard: this.guard,
       });
       this.instances.set(url.origin, auth);
     }
@@ -94,31 +116,49 @@ export class AuthServer extends DurableObject<AuthEnv> {
     return secret;
   }
 
-  private async sendCode(email: string, code: string, type: CodeType, local: boolean): Promise<void> {
+  /** Counts one attempt, and says whether it's within the limit. */
+  private count(key: string, limit: number, period: number): boolean {
+    const { sql } = (this.ctx as any).storage;
+    const now = Date.now();
+    sql.exec("DELETE FROM attempts WHERE at < ?", now - HOUR);
+    const { n } = sql.exec("SELECT count(*) AS n FROM attempts WHERE key = ? AND at > ?", key, now - period).one();
+    if (n >= limit) return false;
+    sql.exec("INSERT INTO attempts (key, at) VALUES (?, ?)", key, now);
+    return true;
+  }
+
+  private guard: Guard = {
+    refuseEmail: (email) => {
+      const { sql } = (this.ctx as any).storage;
+      sql.exec("DELETE FROM codes_sent WHERE sent_at < ?", Date.now() - 24 * HOUR);
+      if (sql.exec("SELECT count(*) AS n FROM codes_sent").one().n >= MAX_EMAILS_PER_DAY) {
+        return { status: "SERVICE_UNAVAILABLE", message: "We've sent all the emails we can today. Please try again tomorrow." };
+      }
+      return this.count(`email:${email}`, MAX_EMAILS_PER_HOUR, HOUR) ? null
+        : { status: "TOO_MANY_REQUESTS", message: "Too many requests for that email address. Please try again in an hour." };
+    },
+    allowPassword: (key) => this.count(`password:${key}`, MAX_PASSWORDS, 15 * MINUTE),
+    passwordWorked: (key) => {
+      (this.ctx as any).storage.sql.exec("DELETE FROM attempts WHERE key = ?", `password:${key}`);
+    },
+  };
+
+  private async sendEmail(email: string, type: EmailType, code: string | undefined, local: boolean): Promise<void> {
     const fail = (status: number, message: string) => {
       const note = this.request.getStore();
       if (note) note.problem = { status, message };
     };
 
-    const { sql } = (this.ctx as any).storage;
-    const now = Date.now();
-    sql.exec("DELETE FROM codes_sent WHERE sent_at < ?", now - 24 * HOUR);
-    const sent = sql.exec(
-      "SELECT count(*) AS today, count(CASE WHEN email = ? AND sent_at > ? THEN 1 END) AS recent FROM codes_sent",
-      email, now - HOUR,
-    ).one();
-    if (sent.recent >= MAX_CODES_PER_HOUR) return fail(429, "Too many codes were sent to that address. Please try again in an hour.");
-    if (sent.today >= MAX_CODES_PER_DAY) return fail(503, "We've sent all the emails we can today. Please try again tomorrow.");
-    sql.exec("INSERT INTO codes_sent (email, sent_at) VALUES (?, ?)", email, now);
+    (this.ctx as any).storage.sql.exec("INSERT INTO codes_sent (email, sent_at) VALUES (?, ?)", email, Date.now());
 
     if (!this.env.BREVO_API_KEY || !this.env.EMAIL_FROM) {
       // Only on your own computer, with "npx wrangler dev": show the code instead of emailing it.
-      if (local) console.log(`[local] ${type} code for ${email}: ${code}`);
+      if (local) console.log(`[local] ${type} code for ${email}: ${code ?? "(no code)"}`);
       else fail(503, "Email isn't set up yet.");
       return;
     }
 
-    const { subject, intro } = EMAILS[type];
+    const { subject, text } = EMAILS[type];
     try {
       const response = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
@@ -127,13 +167,13 @@ export class AuthServer extends DurableObject<AuthEnv> {
           sender: { name: "Stoorage", email: this.env.EMAIL_FROM },
           to: [{ email }],
           subject,
-          textContent: `${intro}\n\n${code}\n\nIt works for 10 minutes. If you didn't ask for it, ignore this email and don't share the code.\n`,
+          textContent: text(code),
         }),
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) throw new Error(`Brevo replied ${response.status}: ${(await response.text()).slice(0, 300)}`);
     } catch (error) {
-      console.error("Sending a code failed:", error);
+      console.error("Sending an email failed:", error);
       fail(503, "We couldn't send the email. Please try again in a few minutes.");
     }
   }

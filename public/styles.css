@@ -1603,3 +1603,18 @@ h1 span,
   padding: 0;
   list-style: none;
 }
+
+.account-layout summary {
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.account-layout details form {
+  margin-top: 14px;
+}
+
+.account-layout #set-password {
+  width: 100%;
+}

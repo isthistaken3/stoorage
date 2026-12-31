@@ -2,9 +2,6 @@ STOORAGE TO-DO
 Last updated: December 31, 2026
 
 NOW
-[ ] Try Google sign-in for real at https://get.stoorage.workers.dev/account
-    It's turned on. Follow step 4 of google-setup.md.
-
 [ ] Turn on Microsoft sign-in. Follow microsoft-setup.md.
     - Optional. It's free, but Microsoft will probably ask for a card to check who you are.
       Skip it if you don't want that.
@@ -13,7 +10,7 @@ NOW
       Create a new one before then, or Microsoft sign-in stops working.
 
 WAITING ON BREVO (it isn't verifying accounts right now)
-[ ] Turn on email sign-up and password resets. Until then, both stay off.
+[ ] Turn on email sign-up, passwords and password resets. Until then, they all stay off.
     1. Try again at https://www.brevo.com (free plan, 300 emails a day).
     2. Add a sender email address in Brevo and confirm it.
     3. Create an API key in Brevo.
@@ -23,15 +20,19 @@ WAITING ON BREVO (it isn't verifying accounts right now)
          EMAIL_FROM    = the sender address you confirmed
     5. Create an account at https://get.stoorage.workers.dev/account and check that the
        code arrives. Look in spam too.
-    6. Test "Forgot your password?" as well.
+    6. Test "Forgot your password?" and "Change your password" as well.
+    If Brevo still won't verify you, try https://www.mailjet.com instead (free, 200 emails a day,
+    works with a single confirmed address). The code would need a small change, so ask for it.
 
 BEFORE TELLING PEOPLE ABOUT ACCOUNTS
 [ ] Add a "Sign in" link to the site's menu. Nothing links to /account yet.
 [ ] Update the home and support pages, which still say accounts aren't open.
 [ ] Write a privacy policy. Google asks for one before it shows your app's name.
-[ ] Publish the Google app so anyone can use it (google-setup.md, step 5).
+[ ] Ask a friend to sign in with Google, to be sure it works for other people.
 
 LATER
+[ ] Let people change the email address on their account (see account-recovery.md).
+[ ] Build account deletion. It must never delete files automatically (see account-recovery.md).
 [ ] Get your own domain. Then add the new Google and Microsoft callback addresses, and tell people to add
     their passkeys again, because passkeys only work on the address where they were made.
 [ ] Raise early testers' storage to 5 GB. New accounts start with 2 GB.
@@ -41,5 +42,7 @@ LATER
 DONE
 [x] December 31, 2026: Created the account and storage tables in the live database.
 [x] December 31, 2026: Built sign-in with passkeys, email codes and password resets.
-[x] December 31, 2026: Built Google sign-in, and the credentials are saved in Cloudflare.
+[x] December 31, 2026: Built Google sign-in. It's turned on, the app is published, and a real sign-in worked.
 [x] December 31, 2026: Built Microsoft sign-in for personal accounts. It's waiting for credentials.
+[x] December 31, 2026: Built password confirmation, changing passwords, stronger limits on guessing,
+    and account-recovery.md. Waiting for Brevo.
