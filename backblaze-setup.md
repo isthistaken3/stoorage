@@ -76,8 +76,9 @@ Sign in to the site once. Then, in Cloudflare, open **Storage & databases**, **D
 UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
 ```
 
-An **Administrator** section appears at the bottom of the Files page. It shows how full Stoorage is, and
-lets you change anyone's allowance and the warning levels. You'll also get the 8.5 GB and 9 GB warnings.
+An **Administrator** section appears on the Settings page (<https://get.stoorage.workers.dev/files/settings>).
+It shows how full Stoorage is, lets you change anyone's allowance and the warning levels, and lists the
+feedback people send. You'll also get the 8.5 GB and 9 GB warnings.
 
 ## 6. Test it
 
@@ -88,7 +89,7 @@ minute and reload. Use files you don't mind losing.
 2. In Backblaze, open **Browse Files**. The files are under `u/`, with random names and a lock icon.
 3. Download the big file and check that it opens.
 4. Rename a file, move it into a folder, and replace it by uploading another with the same name. Open
-   **Options**, **Details and versions**, and restore the older one.
+   its **More** menu (the three dots), then **Details and versions**, and restore the older one.
 5. Delete a file, restore it from the recycle bin, then delete it forever. It disappears from Backblaze
    within a minute, and your used space goes down.
 6. Start a big upload, close the tab halfway, and choose the same file again. It carries on.

@@ -25,6 +25,11 @@ const PAGES = new Map([
   ["/files", "/files.html"],
 ]);
 
+// Each view of the file browser has its own address (see public/app/main.js, and server.py).
+for (const view of ["home", "recent", "starred", "shared", "trash", "search", "settings", "feedback"]) {
+  PAGES.set(`/files/${view}`, "/files.html");
+}
+
 /** Old URL -> its new address. */
 const REDIRECTS = new Map([
   ["/index.html", "/"],
@@ -193,7 +198,7 @@ export default {
 
     // Passwords, files and session cookies must never travel unencrypted.
     const isAuth = url.pathname.startsWith("/api/auth/");
-    const isPrivate = route === "/account" || route === "/files";
+    const isPrivate = route === "/account" || route === "/files" || route.startsWith("/files/");
     if ((isAuth || isPrivate || isStorageRoute(url.pathname)) && url.protocol === "http:" && !isLocal(url)) {
       url.protocol = "https:";
       return Response.redirect(url.href, 308);

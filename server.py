@@ -14,6 +14,8 @@ PAGES = ("account", "donate", "files", "interest", "support")
 SECTIONS = ("features", "security", "pricing", "about")  # Now part of the home page.
 ROUTES = {"/": "/index.html", "/home": "/index.html"}
 ROUTES.update({f"/{page}": f"/{page}.html" for page in PAGES})
+APP_VIEWS = ("home", "recent", "starred", "shared", "trash", "search", "settings", "feedback")
+ROUTES.update({f"/files/{view}": "/files.html" for view in APP_VIEWS})
 REDIRECTS = {"/index.html": "/"}
 REDIRECTS.update({f"/{page}.html": f"/{page}" for page in PAGES})
 for section in SECTIONS:

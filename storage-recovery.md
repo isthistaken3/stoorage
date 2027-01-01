@@ -24,8 +24,8 @@ just random names. There are three kinds of copy:
 1. **Cloudflare's own history**, for the last 7 days on the free plan.
 2. **Daily backups** in the bucket under `backups/`, for about 14 days. They leave out sign-in sessions
    and codes. They're in the same bucket as the files, so they don't help if the bucket is lost.
-3. **Your own copy.** Once a week, choose **Download the latest database backup** in the Administrator
-   section and keep it somewhere private. It contains email addresses and scrambled passwords. Large
+3. **Your own copy.** Once a week, choose **Download the latest backup** in the Administrator section of
+   the Settings page and keep it somewhere private. It contains email addresses and scrambled passwords. Large
    databases have several parts, and the button only gives you the last. In that case, run
    `npx wrangler d1 export stoorage --remote --output stoorage.sql` instead.
 

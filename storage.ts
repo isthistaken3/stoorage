@@ -1,5 +1,5 @@
 /**
- * The file API: uploads, downloads, folders, the recycle bin, older versions and storage limits.
+ * The file API: uploads, downloads, browsing, the recycle bin, older versions, storage limits and feedback.
  *
  * - Every query includes the signed-in person's ID, so changing an ID in a request finds nothing.
  * - Both storage limits are enforced by triggers in migrations/0003_add_file_storage.sql.
@@ -34,7 +34,9 @@ const UPLOAD_IDLE_TIME = 2 * HOUR; // An upload is given up after this long with
 const UPLOAD_MAX_TIME = 24 * HOUR; // ...or after this long in total.
 const LINK_SECONDS = 15 * 60;
 const SENDING_TIME = 2 * 60_000;
-const PAGE_SIZE = 500;
+const PAGE_SIZE = 100;
+const MAX_SELECTED = 100; // Items changed by one request.
+const MAX_THUMBNAIL = 3_000_000; // Bigger pictures get an icon, so that browsing stays quick.
 
 export interface Reservation {
   id: string; user_id: string; folder_id: string | null; file_name: string; reserved_bytes: number;
@@ -81,7 +83,7 @@ const history = (db: Database, fileId: string, userId: string, action: string) =
 // ------------------------------------------------------------------ Reading requests
 
 async function readJson(request: Request): Promise<Json> {
-  const text = Number(request.headers.get("Content-Length")) > 10_000 ? "" : await request.text();
+  const text = Number(request.headers.get("Content-Length")) > 30_000 ? "" : await request.text();
   try {
     const input = JSON.parse(text);
     if (typeof input === "object" && input !== null && !Array.isArray(input)) return input;
@@ -432,7 +434,7 @@ function sendHeaders(name: string, type: string, inline: boolean): Record<string
 }
 
 /** Passes the file straight through. The Worker never holds it in memory. */
-async function sendFile(request: Request, env: StorageEnv, ctx: Context, userId: string, fileId: string, inline: boolean, versionId: string | null): Promise<Response> {
+async function sendFile(request: Request, env: StorageEnv, ctx: Context, userId: string, fileId: string, inline: boolean, versionId: string | null, thumbnail = false): Promise<Response> {
   const file = await env.DB.prepare(
     `SELECT f.name, f.last_accessed_at, v.size_bytes, v.mime_type, v.b2_object_key, v.b2_version_id
      FROM files f JOIN file_versions v ON v.file_id = f.id AND v.user_id = f.user_id AND v.id = COALESCE(?, f.current_version_id)
@@ -441,7 +443,10 @@ async function sendFile(request: Request, env: StorageEnv, ctx: Context, userId:
   if (!file) throw notFound();
   const type = inline ? previewType(file.mime_type) : "application/octet-stream";
   if (!type) throw new Refusal(415, "no_preview", "This kind of file can't be previewed. You can download it instead.");
+  if (thumbnail && (!type.startsWith("image/") || file.size_bytes > MAX_THUMBNAIL)) throw notFound();
   const headers = sendHeaders(file.name, type, inline);
+  // The address includes the version, so a replaced picture gets a new one.
+  if (thumbnail) headers["Cache-Control"] = "private, max-age=604800";
   if (request.method === "HEAD") return new Response(null, { headers: { ...headers, "Content-Length": String(file.size_bytes) } });
 
   const source = await new B2(env).get(file.b2_object_key, file.b2_version_id, request.headers);
@@ -463,7 +468,8 @@ async function sendFile(request: Request, env: StorageEnv, ctx: Context, userId:
   const { readable, writable } = new (globalThis as any).FixedLengthStream(length);
   const sent = source.body ? source.body.pipeTo(writable) : writable.close();
   // Counted once: a download when its last byte is sent, and a preview when its first is.
-  const counts = inline ? Number(first) === 0 : Number(last) === file.size_bytes - 1;
+  // Pictures shown while browsing aren't counted, because nobody chose to open them.
+  const counts = !thumbnail && (inline ? Number(first) === 0 : Number(last) === file.size_bytes - 1);
   ctx.waitUntil(sent.then(
     () => counts && recordUse(env.DB, fileId, userId, inline, file.last_accessed_at),
     () => {}, // Canceled by the visitor, so it doesn't count.
@@ -484,40 +490,127 @@ async function recordUse(db: Database, fileId: string, userId: string, preview: 
 
 const FILE_COLUMNS = `f.id, f.name, f.folder_id AS folderId, f.size_bytes AS size, f.mime_type AS type, f.created_at AS uploadedAt,
   COALESCE(f.content_modified_at, f.updated_at) AS modifiedAt, f.last_accessed_at AS lastAccessedAt, f.download_count AS downloads,
-  f.preview_count AS previews, f.deleted_at AS deletedAt,
-  (SELECT count(*) FROM file_versions v WHERE v.file_id = f.id AND v.purging_at IS NULL) AS versions`;
-type FileRow = Json & { type: string };
-const withPreview = (rows: FileRow[]) => rows.map((row) => ({ ...row, canPreview: previewType(row.type) !== null }));
+  f.preview_count AS previews, f.starred_at IS NOT NULL AS starred, f.current_version_id AS version, f.deleted_at AS deletedAt`;
+const FOLDER_COLUMNS = "d.id, d.name, d.parent_id AS folderId, d.created_at AS uploadedAt, d.starred_at IS NOT NULL AS starred, d.deleted_at AS deletedAt";
 
-async function listFolder(db: Database, userId: string, folderId: string | null, offset: number): Promise<Response> {
+/** "Trips / 2026", or nothing for the top level. Used where files from different folders are listed together. */
+const locationOf = (column: string) => `(WITH RECURSIVE up (name, parent_id, depth) AS (
+    SELECT name, parent_id, 0 FROM folders WHERE id = ${column}
+    UNION ALL SELECT p.name, p.parent_id, depth + 1 FROM folders p JOIN up ON p.id = up.parent_id WHERE depth < 100
+  ) SELECT group_concat(name, ' / ' ORDER BY depth DESC) FROM up) AS location`;
+
+type FileRow = Json & { type: string; size: number };
+const describeFiles = (rows: FileRow[]) => rows.map((row) => ({
+  ...row, starred: Boolean(row.starred), canPreview: previewType(row.type) !== null,
+  hasThumbnail: row.type.startsWith("image/") && PREVIEW_TYPES.has(row.type) && row.size <= MAX_THUMBNAIL,
+}));
+const describeFolders = (rows: Json[]) => rows.map((row) => ({ ...row, starred: Boolean(row.starred) }));
+
+const SORTS: Record<string, string> = {
+  name: "f.name COLLATE NOCASE",
+  size: "f.size_bytes",
+  date: "COALESCE(f.content_modified_at, f.updated_at)",
+  accessed: "COALESCE(f.last_accessed_at, '')",
+  deleted: "f.deleted_at",
+};
+
+/**
+ * One page of files. `next` says where the following page starts: just after the last file shown,
+ * so nothing is skipped or repeated when files are added or deleted while someone scrolls.
+ */
+async function listItems(db: Database, userId: string, view: "folder" | "starred" | "search" | "trash", query: URLSearchParams): Promise<Response> {
+  const folderId = view === "folder" ? readId(query.get("folder")) : null;
+  const words = view === "search" ? (query.get("q") ?? "").normalize("NFC").trim().slice(0, 100) : "";
+  if (view === "search" && !words) return reply(200, { path: [], folders: [], files: [], next: null });
   await requireFolder(db, userId, folderId);
-  const [path, folders, files] = await db.batch<any>([
-    db.prepare(
-      `WITH RECURSIVE up (id, name, parent_id, depth) AS (
-         SELECT id, name, parent_id, 0 FROM folders WHERE id = ?1 AND user_id = ?2
-         UNION SELECT p.id, p.name, p.parent_id, depth + 1 FROM folders p JOIN up ON p.id = up.parent_id WHERE p.user_id = ?2 AND depth < 100
-       ) SELECT id, name FROM up ORDER BY depth DESC`,
-    ).bind(folderId, userId),
-    db.prepare(`SELECT id, name, created_at AS createdAt FROM folders WHERE user_id = ? AND COALESCE(parent_id, '') = ? AND deleted_at IS NULL
-      ORDER BY name COLLATE NOCASE LIMIT 1000`).bind(userId, folderId ?? ""),
-    db.prepare(`SELECT ${FILE_COLUMNS} FROM files f WHERE f.user_id = ? AND COALESCE(f.folder_id, '') = ? AND f.deleted_at IS NULL
-      ORDER BY f.name COLLATE NOCASE LIMIT ? OFFSET ?`).bind(userId, folderId ?? "", PAGE_SIZE + 1, offset),
-  ]);
+
+  const sort = view === "trash" ? "deleted" : Object.hasOwn(SORTS, query.get("sort") ?? "") ? query.get("sort")! : "name";
+  const down = view === "trash" || query.get("dir") === "desc";
+  let after: [string | number, string] | null = null;
+  try {
+    const [value, id] = JSON.parse(query.get("after") ?? "");
+    if ((typeof value === "string" || typeof value === "number") && typeof id === "string") after = [value, id];
+  } catch {
+    // The first page.
+  }
+
+  const active = view === "trash" ? "deleted_at IS NOT NULL AND purging_at IS NULL" : "deleted_at IS NULL";
+  const [which, value] = {
+    folder: ["COALESCE(f.folder_id, '') = ?", folderId ?? ""],
+    starred: ["f.starred_at IS NOT NULL AND ? = ''", ""],
+    search: ["instr(lower(f.name), lower(?)) > 0", words],
+    trash: ["f.trashed_with IS NULL AND ? = ''", ""],
+  }[view];
+  const direction = down ? "DESC" : "ASC";
+  const files = db.prepare(
+    `SELECT ${FILE_COLUMNS}, ${SORTS[sort]} AS _key${view === "folder" ? "" : `, ${locationOf("f.folder_id")}`}
+     FROM files f WHERE f.user_id = ? AND f.${active.replace("AND ", "AND f.")} AND ${which}
+       ${after ? `AND (${SORTS[sort]}, f.id) ${down ? "<" : ">"} (?, ?)` : ""}
+     ORDER BY ${SORTS[sort]} ${direction}, f.id ${direction} LIMIT ${PAGE_SIZE + 1}`,
+  ).bind(userId, value, ...(after ?? []));
+
+  // Folders come first, so they're only needed with the first page.
+  const statements = [files];
+  if (!after) {
+    const [whichFolders, folderValue] = {
+      folder: ["COALESCE(d.parent_id, '') = ?", folderId ?? ""],
+      starred: ["d.starred_at IS NOT NULL AND ? = ''", ""],
+      search: ["instr(lower(d.name), lower(?)) > 0", words],
+      trash: ["d.trashed_with = d.id AND ? = ''", ""],
+    }[view];
+    statements.push(db.prepare(
+      `SELECT ${FOLDER_COLUMNS}${view === "folder" ? "" : `, ${locationOf("d.parent_id")}`}
+         ${view === "trash" ? `, (SELECT count(*) FROM files WHERE trashed_with = d.id) AS files,
+           (SELECT COALESCE(sum(size_bytes), 0) FROM files WHERE trashed_with = d.id) AS size` : ""}
+       FROM folders d WHERE d.user_id = ? AND d.${active.replace("AND ", "AND d.")} AND ${whichFolders}
+       ORDER BY ${view === "trash" ? "d.deleted_at DESC" : `d.name COLLATE NOCASE ${sort === "name" ? direction : "ASC"}`} LIMIT 1000`,
+    ).bind(userId, folderValue));
+    if (view === "folder" && folderId) {
+      statements.push(db.prepare(
+        `WITH RECURSIVE up (id, name, parent_id, depth) AS (
+           SELECT id, name, parent_id, 0 FROM folders WHERE id = ?1 AND user_id = ?2
+           UNION SELECT p.id, p.name, p.parent_id, depth + 1 FROM folders p JOIN up ON p.id = up.parent_id WHERE p.user_id = ?2 AND depth < 100
+         ) SELECT id, name FROM up ORDER BY depth DESC`,
+      ).bind(folderId, userId));
+    }
+  }
+  const [found, folders, path] = await db.batch<any>(statements);
+  const page = found.results.slice(0, PAGE_SIZE);
+  const last = page.at(-1);
   return reply(200, {
-    path: path.results, folders: folders.results, files: withPreview(files.results.slice(0, PAGE_SIZE)), more: files.results.length > PAGE_SIZE,
+    path: path?.results ?? [], folders: describeFolders(folders?.results ?? []), files: describeFiles(page.map(({ _key, ...file }) => file)),
+    next: found.results.length > PAGE_SIZE ? JSON.stringify([last._key, last.id]) : null,
+    ...(view === "trash" && { keptForDays: KEEP_DELETED_DAYS }),
   });
 }
 
-async function listTrash(db: Database, userId: string): Promise<Response> {
-  const [folders, files] = await db.batch<any>([
-    db.prepare(`SELECT d.id, d.name, d.deleted_at AS deletedAt, (SELECT count(*) FROM files WHERE trashed_with = d.id) AS files,
-        (SELECT COALESCE(sum(size_bytes), 0) FROM files WHERE trashed_with = d.id) AS size
-      FROM folders d WHERE d.user_id = ? AND d.deleted_at IS NOT NULL AND d.trashed_with = d.id AND d.purging_at IS NULL
-      ORDER BY d.deleted_at DESC LIMIT 500`).bind(userId),
-    db.prepare(`SELECT ${FILE_COLUMNS} FROM files f WHERE f.user_id = ? AND f.deleted_at IS NOT NULL AND f.trashed_with IS NULL
-      AND f.purging_at IS NULL ORDER BY f.deleted_at DESC LIMIT 500`).bind(userId),
+const RECENTLY_OPENED = "f.user_id = ? AND f.deleted_at IS NULL AND f.last_accessed_at IS NOT NULL ORDER BY f.last_accessed_at DESC";
+const RECENTLY_UPLOADED = "f.user_id = ? AND f.deleted_at IS NULL ORDER BY f.created_at DESC";
+
+/** The Home page. The counts are real downloads and previews, recorded when they finish. */
+async function listHome(db: Database, userId: string): Promise<Response> {
+  const list = (condition: string) => db.prepare(
+    `SELECT ${FILE_COLUMNS}, ${locationOf("f.folder_id")} FROM files f WHERE ${condition} LIMIT 6`).bind(userId);
+  const [opened, uploaded, frequent] = await db.batch<any>([
+    list(RECENTLY_OPENED),
+    list(RECENTLY_UPLOADED),
+    list(`f.user_id = ? AND f.deleted_at IS NULL AND f.download_count + f.preview_count > 0
+      ORDER BY f.download_count + f.preview_count DESC, f.last_accessed_at DESC`),
   ]);
-  return reply(200, { folders: folders.results, files: files.results, keptForDays: KEEP_DELETED_DAYS });
+  return reply(200, {
+    opened: describeFiles(opened.results), uploaded: describeFiles(uploaded.results), frequent: describeFiles(frequent.results),
+  });
+}
+
+/** The latest 100 files that were uploaded or opened, whichever happened last. */
+async function listRecent(db: Database, userId: string): Promise<Response> {
+  const { results } = await db.prepare(
+    `SELECT ${FILE_COLUMNS}, ${locationOf("f.folder_id")} FROM files f WHERE f.id IN (
+       SELECT id FROM (SELECT f.id FROM files f WHERE ${RECENTLY_OPENED} LIMIT ${PAGE_SIZE})
+       UNION SELECT id FROM (SELECT f.id FROM files f WHERE ${RECENTLY_UPLOADED} LIMIT ${PAGE_SIZE}))
+     ORDER BY max(f.created_at, COALESCE(f.last_accessed_at, '')) DESC LIMIT ${PAGE_SIZE}`,
+  ).bind(userId, userId).all<FileRow>();
+  return reply(200, { path: [], folders: [], files: describeFiles(results), next: null });
 }
 
 async function summary(env: StorageEnv, ctx: Context, user: { id: string; role: string }): Promise<Response> {
@@ -632,31 +725,120 @@ async function restoreItem(db: Database, userId: string, kind: "files" | "folder
   }
 }
 
-/** Asks for permanent deletion of one thing in the recycle bin, or all of it. The page confirms first. */
-async function purgeTrash(env: StorageEnv, ctx: Context, userId: string, input: Json, kind?: string, id?: string): Promise<Response> {
+/** Asks for permanent deletion of the chosen things in the recycle bin, or all of it. The page confirms first. */
+async function purgeTrash(env: StorageEnv, ctx: Context, userId: string, input: Json, chosen?: Chosen): Promise<number> {
   if (input.confirm !== true) throw new Refusal(400, "not_confirmed", "Please confirm that you want to delete this forever.");
   const db = env.DB;
-  const now = isoTime();
-  const [files, folders] = !id ? ["", ""]
-    : kind === "files" ? [" AND id = ?3 AND trashed_with IS NULL", null] : [" AND trashed_with = ?3", " AND trashed_with = ?3"];
-  const values = id ? [now, userId, id] : [now, userId];
-  const results = await db.batch([
-    db.prepare(`UPDATE files SET purging_at = ?1 WHERE user_id = ?2 AND deleted_at IS NOT NULL AND purging_at IS NULL${files}`).bind(...values),
-    ...(folders === null ? [] : [
-      db.prepare(`UPDATE folders SET purging_at = ?1 WHERE user_id = ?2 AND deleted_at IS NOT NULL AND purging_at IS NULL${folders}`).bind(...values),
-    ]),
+  const values = chosen ? [isoTime(), userId, JSON.stringify(chosen.folders)] : [isoTime(), userId];
+  const inFolders = "trashed_with IN (SELECT value FROM json_each(?3))";
+  const [files, folders] = await db.batch([
+    db.prepare(`UPDATE files SET purging_at = ?1 WHERE user_id = ?2 AND deleted_at IS NOT NULL AND purging_at IS NULL
+      ${chosen ? `AND (${inFolders} OR (trashed_with IS NULL AND id IN (SELECT value FROM json_each(?4))))` : ""}`)
+      .bind(...values, ...(chosen ? [JSON.stringify(chosen.files)] : [])),
+    db.prepare(`UPDATE folders SET purging_at = ?1 WHERE user_id = ?2 AND deleted_at IS NOT NULL AND purging_at IS NULL
+      ${chosen ? `AND ${inFolders}` : ""}`).bind(...values),
   ]);
-  const [marked, markedFolders] = results.map((result) => result.meta.changes);
-  if (id && !marked && !markedFolders) throw notFound();
-  await db.batch([markPurged(db), audit(db, userId, "files.deleted_forever", id ? kind! : "recycle_bin", id ?? null, { files: marked })]);
+  const marked = files.meta.changes + folders.meta.changes;
+  if (chosen && !marked) throw notFound();
+  await db.batch([markPurged(db), audit(db, userId, "files.deleted_forever", chosen ? "items" : "recycle_bin", null, { files: files.meta.changes, chosen: chosen ?? "all" })]);
   ctx.waitUntil(jobs(env).wake());
-  return reply(202, { ok: true });
+  return marked;
 }
 
 /** Marks every version of the files being permanently deleted. storage-jobs.ts repeats this, in case it's missed. */
 export const markPurged = (db: Database) => db.prepare(
   `UPDATE file_versions SET purging_at = ? WHERE purging_at IS NULL AND file_id IN (SELECT id FROM files WHERE purging_at IS NOT NULL)`,
 ).bind(isoTime());
+
+// ------------------------------------------------------------------ Stars and several things at once
+
+type Chosen = { files: string[]; folders: string[] };
+
+/** Stars aren't changes to a file, so its date stays the same. */
+async function setStars(db: Database, userId: string, chosen: Chosen, starred: boolean): Promise<number> {
+  const change = (table: string, ids: string[]) => db.prepare(
+    `UPDATE ${table} SET starred_at = ${starred ? "COALESCE(starred_at, ?)" : "CASE WHEN ? = '' THEN starred_at END"}
+     WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`).bind(isoTime(), userId, JSON.stringify(ids));
+  const results = await db.batch([change("files", chosen.files), change("folders", chosen.folders)]);
+  return results.reduce((sum, result) => sum + result.meta.changes, 0);
+}
+
+/** Does one thing to everything that was selected. Items that can't be changed are reported, not skipped silently. */
+async function changeSeveral(env: StorageEnv, ctx: Context, userId: string, input: Json): Promise<Response> {
+  const db = env.DB;
+  const read = (value: unknown) => (Array.isArray(value) ? value.map(readId).filter((id) => id !== null) : []);
+  const chosen: Chosen = { files: read(input.files), folders: read(input.folders) };
+  const total = chosen.files.length + chosen.folders.length;
+  if (!total || total > MAX_SELECTED) throw new Refusal(422, "bad_request", `Please choose between 1 and ${MAX_SELECTED} items.`);
+
+  if (input.action === "star" || input.action === "unstar") return reply(200, { done: await setStars(db, userId, chosen, input.action === "star"), failed: [] });
+  if (input.action === "purge") return reply(202, { done: await purgeTrash(env, ctx, userId, input, chosen), failed: [] });
+
+  let done = 0;
+  const failed: { id: string; message: string }[] = [];
+  const each = async (kind: "files" | "folders", work: (id: string) => Promise<unknown>) => {
+    for (const id of chosen[kind]) {
+      try {
+        await work(id);
+        done++;
+      } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+        failed.push({ id, message: error.message });
+      }
+    }
+  };
+  if (input.action === "trash") {
+    const now = isoTime();
+    const ids = JSON.stringify(chosen.files);
+    const [files] = await db.batch([
+      db.prepare("UPDATE files SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))").bind(now, userId, ids),
+      db.prepare(`INSERT INTO file_access_history (file_id, user_id, action) SELECT id, user_id, 'trashed' FROM files
+        WHERE deleted_at = ? AND user_id = ? AND id IN (SELECT value FROM json_each(?))`).bind(now, userId, ids),
+    ]);
+    done = files.meta.changes;
+    await each("folders", (id) => trashItem(db, userId, "folders", id));
+  } else if (input.action === "restore") {
+    await each("folders", (id) => restoreItem(db, userId, "folders", id));
+    await each("files", (id) => restoreItem(db, userId, "files", id));
+  } else if (input.action === "move") {
+    const target = { folderId: readId(input.folderId) };
+    await requireFolder(db, userId, target.folderId);
+    for (const kind of ["folders", "files"] as const) await each(kind, (id) => changeItem(db, userId, kind, id, target));
+  } else {
+    throw notFound();
+  }
+  return reply(200, { done, failed });
+}
+
+// ------------------------------------------------------------------ Feedback
+
+const FEEDBACK_TYPES = ["bug", "feature_request", "general", "rating"];
+const FEEDBACK_COLUMNS = "f.id, f.category, f.rating, f.message, f.created_at AS createdAt";
+const RATING_ONLY = "(Rating only)"; // The table needs some text.
+
+async function sendFeedback(db: Database, userId: string, input: Json): Promise<Response> {
+  const type = FEEDBACK_TYPES.find((name) => name === input.type);
+  if (!type) throw new Refusal(422, "bad_type", "Please choose what your feedback is about.");
+  const rating = input.rating ?? null;
+  if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5)) {
+    throw new Refusal(422, "bad_rating", "Please choose a rating from 1 to 5.");
+  }
+  if (type === "rating" && rating === null) throw new Refusal(422, "bad_rating", "Please choose a rating from 1 to 5.");
+  const message = typeof input.message === "string" ? input.message.replace(/\r\n?/g, "\n").replace(/\u0000/g, "").trim() : "";
+  if (!message && type !== "rating") throw new Refusal(422, "bad_message", "Please write a few words.");
+  if (message.length > 5000) throw new Refusal(422, "bad_message", "Please keep this under 5,000 characters.");
+  const saved = await db.prepare(
+    `INSERT INTO feedback (user_id, category, rating, message, page)
+     SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT count(*) FROM feedback WHERE user_id = ?1 AND created_at > ?6) < 10`,
+  ).bind(userId, type === "rating" ? "general" : type, rating as number | null, message || RATING_ONLY,
+    typeof input.page === "string" ? input.page.slice(0, 100) : null, isoTime(-24 * HOUR)).run();
+  if (!saved.meta.changes) throw new Refusal(429, "slow_down", "Thanks, you've sent a lot today. Please send more tomorrow.");
+  return reply(201, { ok: true });
+}
+
+const listFeedback = async (db: Database, userId: string): Promise<Response> => reply(200, {
+  feedback: (await db.prepare(`SELECT ${FEEDBACK_COLUMNS} FROM feedback f WHERE f.user_id = ? ORDER BY f.id DESC LIMIT 20`).bind(userId).all()).results,
+});
 
 // ------------------------------------------------------------------ Older versions
 
@@ -722,6 +904,11 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
     ]);
     return reply(200, { ok: true });
   }
+  if (path === "feedback" && request.method === "GET") {
+    const { results } = await db.prepare(
+      `SELECT ${FEEDBACK_COLUMNS}, u.email FROM feedback f LEFT JOIN users u ON u.id = f.user_id ORDER BY f.id DESC LIMIT 100`).bind().all();
+    return reply(200, { feedback: results });
+  }
   if (path === "check" && request.method === "POST") {
     await jobs(env).wake(true);
     return reply(202, { ok: true });
@@ -755,7 +942,7 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
 
 // ------------------------------------------------------------------ Choosing what to do
 
-const ROUTES = /^\/api\/(storage|files|folders|trash|uploads|notifications|admin)(?:\/|$)/;
+const ROUTES = /^\/api\/(storage|home|recent|starred|search|files|folders|trash|selection|uploads|notifications|feedback|admin)(?:\/|$)/;
 export const isStorageRoute = (path: string): boolean => ROUTES.test(path);
 
 async function route(request: Request, env: StorageEnv, ctx: Context, url: URL): Promise<Response> {
@@ -782,13 +969,25 @@ async function route(request: Request, env: StorageEnv, ctx: Context, url: URL):
     await db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").bind(isoTime(), user.id).run();
     return reply(200, { ok: true });
   }
-  if (!isB2Ready(env)) throw new Refusal(503, "not_ready", NOT_READY);
+  // Everything else works from the database, even before Backblaze is set up.
+  const usesB2 = section === "uploads" || action === "download" || action === "preview";
+  if (usesB2 && !isB2Ready(env)) throw new Refusal(503, "not_ready", NOT_READY);
 
   readId(id);
+  const query = url.searchParams;
   switch (at) {
-    case "GET files": return listFolder(db, user.id, readId(url.searchParams.get("folder")), Math.max(0, Math.floor(Number(url.searchParams.get("offset")) || 0)));
-    case "GET files/:id/download": return sendFile(request, env, ctx, user.id, id, false, readId(url.searchParams.get("version")));
-    case "GET files/:id/preview": return sendFile(request, env, ctx, user.id, id, true, null);
+    case "GET home": return listHome(db, user.id);
+    case "GET recent": return listRecent(db, user.id);
+    case "GET starred": return listItems(db, user.id, "starred", query);
+    case "GET search": return listItems(db, user.id, "search", query);
+    case "GET trash": return listItems(db, user.id, "trash", query);
+    case "GET files": return listItems(db, user.id, "folder", query);
+    case "POST selection": return changeSeveral(env, ctx, user.id, await readJson(request));
+    case "GET feedback": return listFeedback(db, user.id);
+    case "POST feedback": return sendFeedback(db, user.id, await readJson(request));
+
+    case "GET files/:id/download": return sendFile(request, env, ctx, user.id, id, false, readId(query.get("version")));
+    case "GET files/:id/preview": return sendFile(request, env, ctx, user.id, id, true, null, query.has("thumbnail"));
     case "GET files/:id/versions": return listVersions(db, user.id, id);
     case "POST files/:id/versions/:id/restore": return restoreVersion(db, user.id, id, readId(extra)!);
     case "DELETE files/:id/versions/:id": return purgeVersion(env, ctx, user.id, id, readId(extra)!, await readJson(request));
@@ -799,8 +998,9 @@ async function route(request: Request, env: StorageEnv, ctx: Context, url: URL):
     case "PATCH folders/:id": return changeItem(db, user.id, "folders", id, await readJson(request));
     case "DELETE folders/:id": return trashItem(db, user.id, "folders", id);
 
-    case "GET trash": return listTrash(db, user.id);
-    case "DELETE trash": return purgeTrash(env, ctx, user.id, await readJson(request));
+    case "DELETE trash":
+      await purgeTrash(env, ctx, user.id, await readJson(request));
+      return reply(202, { ok: true });
 
     case "GET uploads": {
       const { results } = await db.prepare(
@@ -830,7 +1030,10 @@ async function route(request: Request, env: StorageEnv, ctx: Context, url: URL):
   // /api/trash/files/<id> and /api/trash/folders/<id>
   if (section === "trash" && (id === "files" || id === "folders") && readId(action) && !last) {
     if (method === "POST" && extra === "restore") return restoreItem(db, user.id, id, action);
-    if (method === "DELETE" && !extra) return purgeTrash(env, ctx, user.id, await readJson(request), id, action);
+    if (method === "DELETE" && !extra) {
+      await purgeTrash(env, ctx, user.id, await readJson(request), { files: [], folders: [], [id]: [action] });
+      return reply(202, { ok: true });
+    }
   }
   throw notFound();
 }
