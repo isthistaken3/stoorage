@@ -1017,6 +1017,43 @@ h1 span,
   line-height: 1.8;
 }
 
+.policy {
+  max-width: 820px;
+}
+
+.policy h2 {
+  margin: 44px 0 12px;
+  font-size: 23px;
+}
+
+.policy h2:first-child {
+  margin-top: 0;
+}
+
+.policy p,
+.policy li {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.policy p {
+  margin: 0 0 14px;
+}
+
+.policy ul {
+  margin: 0 0 14px;
+  padding-left: 22px;
+}
+
+.policy li {
+  margin-bottom: 8px;
+}
+
+.policy strong {
+  color: var(--ink);
+}
+
 .cta {
   padding-block: 62px;
   background: var(--soft);

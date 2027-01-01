@@ -38,7 +38,7 @@ Use files you don't mind losing.
 
 - [ ] Decide how many people to let in. Four full accounts fill the 9.5 GB.
 - [ ] Tell people that Kivero Storage keeps one copy of each file, so it shouldn't be their only copy.
-- [ ] Write a privacy policy.
+- [x] Write a privacy policy. It's at <https://storage.kivero.workers.dev/privacy>. Update it when what's collected changes.
 - [x] Remove the home IP address from `server.py`. The repository is public, and its history still has the address.
 
 ## Every week

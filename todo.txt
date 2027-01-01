@@ -45,7 +45,8 @@ EVERY WEEK, ONCE FILE STORAGE IS ON
 BEFORE TELLING PEOPLE ABOUT ACCOUNTS
 [ ] Work through https://github.com/isthistaken3/Kivero/blob/main/launch-checklist.md
 [ ] Decide how many people to let in. If everyone fills their 2 GB, there's only room for 4 people in 9.5 GB.
-[ ] Write a privacy policy. Google asks for one before it shows your app's name.
+[x] Write a privacy policy: https://storage.kivero.workers.dev/privacy
+[ ] Add that address to the Google and Microsoft sign-in settings. Google asks for it before it shows your app's name.
 [ ] Ask a friend to sign in with Google, to be sure it works for other people.
 
 LATER

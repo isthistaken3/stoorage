@@ -20,6 +20,7 @@ const PAGES = new Map([
   ["/home", "/index.html"],
   ["/support", "/support.html"],
   ["/donate", "/donate.html"],
+  ["/privacy", "/privacy.html"],
   ["/account", "/account.html"],
   ["/contact", "/contact.html"],
   ["/files", "/files.html"],
@@ -35,6 +36,7 @@ const REDIRECTS = new Map([
   ["/index.html", "/"],
   ["/support.html", "/support"],
   ["/donate.html", "/donate"],
+  ["/privacy.html", "/privacy"],
   // The early-access list has closed, because anyone can create an account.
   ["/interest", "/account"],
   ["/interest.html", "/account"],
