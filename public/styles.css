@@ -1,4 +1,4 @@
-/* Stoorage shared stylesheet */
+/* Kivero Storage shared stylesheet */
 @font-face {
   font-family: "Segoe regular";
   src: url("/fonts/segoeui.ttf") format("truetype");
@@ -217,6 +217,13 @@ button {
   width: 28px;
   height: 28px;
   display: block;
+}
+
+/* Keeps the name on one line beside the menu buttons on the narrowest phones. */
+@media (max-width: 360px) {
+  .brand {
+    font-size: 20px;
+  }
 }
 
 /* Theme picker */

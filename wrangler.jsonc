@@ -1,6 +1,8 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
-  "name": "stoorage",
+  // Only Kivero Storage. Every other Kivero product gets its own Worker and its own config (see README.md).
+  // The name is also the address: storage.kivero.workers.dev.
+  "name": "storage",
   "main": "index.ts",
   "compatibility_date": "2026-12-01",
   "assets": {
@@ -13,6 +15,7 @@
     "run_worker_first": true
   },
   // Early-access sign-ups, accounts and files. The tables are defined in migrations/.
+  // The database keeps its original name, because Cloudflare can't rename one. Don't change the name or ID.
   "d1_databases": [
     {
       "binding": "DB",

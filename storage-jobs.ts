@@ -11,14 +11,15 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Database } from "./auth-server";
-import { B2, isB2Ready } from "./b2";
-import { audit, finishUpload, KEEP_DELETED_DAYS, markPurged, MAX_TOTAL_BYTES, type Reservation, type StorageEnv } from "./storage";
+import { B2, B2Error, isB2Ready } from "./b2";
+import { audit, finishUpload, KEEP_DELETED_DAYS, markPurged, MAX_TOTAL_BYTES, SENDING_TIME, type Reservation, type StorageEnv } from "./storage";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const REQUESTS = 40; // Out of 50, leaving room for retries.
 const KEEP_BACKUPS = 14;
 const ROWS_PER_READ = 1000;
+const ROWS_AT_ONCE = 20_000; // A database up to this size is backed up as of one exact moment.
 /** Short-lived sign-in data. Leaving it out means a stolen backup can't be used to sign in as someone. */
 const NOT_BACKED_UP = ["sessions", "auth_verifications", "auth_rate_limits", "d1_migrations"];
 /** Tables others refer to come first. Any table not listed is added at the end. */
@@ -72,6 +73,7 @@ export class StorageJobs extends DurableObject<StorageEnv> {
   async alarm(): Promise<void> {
     // Set first, so the hourly routine carries on even if something below fails.
     await this.storage.setAlarm(Date.now() + HOUR);
+    await this.forgetOldSignIns().catch(logProblem);
     if (!isB2Ready(this.env)) return;
     this.requests = 0;
     const b2 = new B2(this.env);
@@ -88,7 +90,41 @@ export class StorageJobs extends DurableObject<StorageEnv> {
         logProblem(error);
       }
     }
+    await this.warnIfLate().catch(logProblem);
     if (more) await this.storage.setAlarm(Date.now() + 1000);
+  }
+
+  /** Expired sessions and codes don't work any more, but still hold IP addresses. */
+  private async forgetOldSignIns(): Promise<void> {
+    const yesterday = isoTime(-DAY);
+    await this.db.batch(["sessions", "auth_verifications"].map((table) =>
+      this.db.prepare(`DELETE FROM ${table} WHERE expires_at < ?`).bind(yesterday)));
+  }
+
+  /** Backups and checks run unseen, so say so when they stop working. */
+  private async warnIfLate(): Promise<void> {
+    const { kv } = this.storage;
+    const since = kv.get<string>("watching-since");
+    if (!since) kv.put("watching-since", isoTime());
+    const start = since ?? isoTime();
+    const last = await this.db.prepare("SELECT backed_up_at AS backup, checked_at AS checked FROM storage_totals WHERE id = 1")
+      .first<{ backup: string | null; checked: string | null }>();
+    if ((last?.backup ?? start) < isoTime(-3 * DAY)) {
+      await this.tellAdmins("admin_backup_late", "The database hasn't been backed up for 3 days",
+        "Download a copy yourself with \"npx wrangler d1 export\" (see storage-recovery.md), then look at the Worker's logs.");
+    }
+    if ((last?.checked ?? start) < isoTime(-1.5 * DAY)) {
+      await this.tellAdmins("admin_check_late", "The daily storage check isn't finishing",
+        "Uploads stop if it hasn't worked for 2 days. Look at the Worker's logs, and check that the Backblaze key still works.");
+    }
+  }
+
+  /** Once, until it's been read. */
+  private async tellAdmins(type: string, title: string, body: string): Promise<void> {
+    await this.db.prepare(
+      `INSERT INTO notifications (user_id, type, title, body, link) SELECT id, ?1, ?2, ?3, '/files' FROM users WHERE role = 'admin'
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = users.id AND n.type = ?1 AND n.read_at IS NULL)`,
+    ).bind(type, title, body).run();
   }
 
   // ---------------------------------------------------------------- Canceled and abandoned uploads
@@ -101,7 +137,7 @@ export class StorageJobs extends DurableObject<StorageEnv> {
     for (const upload of results) {
       if (this.requests + 8 > REQUESTS) return true;
       // Data may still be on its way to B2. Wait, so it can't arrive after the clean-up.
-      if (upload.sending_at && upload.sending_at > isoTime(-60_000)) {
+      if (upload.sending_at && upload.sending_at > isoTime(-SENDING_TIME)) {
         waiting = true;
         continue;
       }
@@ -111,7 +147,7 @@ export class StorageJobs extends DurableObject<StorageEnv> {
         logProblem(error); // The space stays reserved until this works.
       }
     }
-    if (waiting) await this.storage.setAlarm(Date.now() + 20_000);
+    if (waiting) await this.storage.setAlarm(Date.now() + 60_000);
     return false;
   }
 
@@ -222,8 +258,9 @@ export class StorageJobs extends DurableObject<StorageEnv> {
     let row = backup.row;
     if (first) {
       // A small database is read in one transaction, so the backup is one exact moment.
-      const all = await this.db.batch<any>(tables.map((table) => this.db.prepare(`SELECT * FROM "${table}" LIMIT ${ROWS_PER_READ + 1}`)));
-      if (all.every((result) => result.results.length <= ROWS_PER_READ)) {
+      const counts = await this.db.batch<any>(tables.map((table) => this.db.prepare(`SELECT count(*) AS n FROM "${table}"`)));
+      if (counts.reduce((sum, count) => sum + count.results[0].n, 0) <= ROWS_AT_ONCE) {
+        const all = await this.db.batch<any>(tables.map((table) => this.db.prepare(`SELECT * FROM "${table}"`)));
         tables.forEach((table, index) => lines.push(...all[index].results.map((item: object) => insertLine(table, item))));
         tables = [];
       }
@@ -248,7 +285,15 @@ export class StorageJobs extends DurableObject<StorageEnv> {
     ).bind(data.length).run();
     if (!room.meta.changes) throw new Error("There's no room for a database backup");
     this.requests += 1;
-    await b2.put(`backups/${backup.name}_part-${String(backup.part).padStart(3, "0")}.sql.gz`, data, data.length, "application/gzip");
+    const key = `backups/${backup.name}_part-${String(backup.part).padStart(3, "0")}${done ? "-last" : ""}.sql.gz`;
+    try {
+      await b2.put(key, data, data.length, "application/gzip");
+    } catch (error) {
+      if (error instanceof B2Error) { // A clear "no": nothing was stored, so don't count it.
+        await this.db.prepare("UPDATE storage_totals SET unaccounted_bytes = max(0, unaccounted_bytes - ?) WHERE id = 1").bind(data.length).run();
+      }
+      throw error;
+    }
     if (done) {
       this.storage.kv.delete("backup");
       await this.db.prepare("UPDATE storage_totals SET backed_up_at = ? WHERE id = 1").bind(isoTime()).run();
@@ -377,15 +422,10 @@ export class StorageJobs extends DurableObject<StorageEnv> {
     const corrected = usage.meta.changes + totals.meta.changes > 0;
     if (!corrected && !check.missing.length && !check.unknownFiles && !check.unknownBytes) return;
     console.error("The daily storage check found a problem:", JSON.stringify(result));
-    await db.batch([
-      audit(db, null, "storage.check_problem", "bucket", null, { ...result, corrected, missing: check.missing.slice(0, 20), unknown: check.examples }),
-      db.prepare(
-        `INSERT INTO notifications (user_id, type, title, body, link)
-         SELECT id, 'admin_storage_check', 'The daily storage check found a problem', ?, '/files' FROM users WHERE role = 'admin'
-           AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = users.id AND n.type = 'admin_storage_check' AND n.read_at IS NULL)`,
-      ).bind(`Missing from Backblaze: ${check.missing.length}. In Backblaze but not in the database: ${check.unknownFiles} (${check.unknownBytes} bytes). ` +
-        `Totals corrected: ${corrected ? "yes" : "no"}. Nothing was deleted. See storage-recovery.md.`),
-    ]);
+    await audit(db, null, "storage.check_problem", "bucket", null, { ...result, corrected, missing: check.missing.slice(0, 20), unknown: check.examples }).run();
+    await this.tellAdmins("admin_storage_check", "The daily storage check found a problem",
+      `Missing from Backblaze: ${check.missing.length}. In Backblaze but not in the database: ${check.unknownFiles} (${check.unknownBytes} bytes). ` +
+      `Totals corrected: ${corrected ? "yes" : "no"}. Nothing was deleted. See storage-recovery.md.`);
   }
 }
 

@@ -61,6 +61,8 @@ const value = (xml: string, tag: string): string => decode(blocks(xml, tag)[0] ?
 
 const ENCRYPT = { "x-amz-server-side-encryption": "AES256" }; // Encrypted by Backblaze, with its own keys.
 const MAX_TRIES = 3;
+/** Sending one file or part is cut off after this long, so nothing can turn up in the bucket later than that. */
+export const MAX_SENDING_TIME = 10 * 60_000;
 
 export class B2 {
   private config: NonNullable<ReturnType<typeof readConfig>>;
@@ -114,7 +116,9 @@ export class B2 {
       copying.catch(() => {}); // The same failure also reaches the request below.
       stream = fixed.readable;
     }
-    const response = await fetch(signed.url, { method: "PUT", headers: signed.headers, body: stream as BodyInit });
+    const response = await fetch(signed.url, {
+      method: "PUT", headers: signed.headers, body: stream as BodyInit, signal: AbortSignal.timeout(MAX_SENDING_TIME),
+    });
     const text = await response.text();
     if (!response.ok) throw new B2Error(response.status, value(text, "Code") || "no details", "upload");
     await copying;

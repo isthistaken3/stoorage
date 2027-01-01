@@ -9,7 +9,7 @@ const fields = [...form.querySelectorAll("[data-field]")];
 const REQUIRED_MESSAGES = {
   name: "Please enter your name.",
   email: "Please enter your email address.",
-  intended_use: "Please choose what you'd mainly use Stoorage for.",
+  intended_use: "Please choose what you'd mainly use Kivero Storage for.",
   storage_needed: "Please choose roughly how much storage you'd need.",
 };
 

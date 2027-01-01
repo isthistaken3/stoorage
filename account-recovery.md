@@ -62,11 +62,24 @@ Be suspicious. "I lost everything, please change my email" is exactly what a thi
 
 None of these commands touch `files`, `folders` or `storage_usage`.
 
+## Locking an account
+
+If an account is being misused or may be in someone else's hands, run both of these. The first stops new
+sign-ins and all file access at once. The second signs every device out.
+
+```sql
+UPDATE users SET account_status = 'suspended' WHERE id = 'THE-ID';
+DELETE FROM sessions WHERE user_id = 'THE-ID';
+```
+
+Their files stay where they are. To unlock it, set `account_status` back to `'active'`.
+
 ## Deleting an account never deletes files by itself
 
 - The website has no "delete my account" button, and that request is turned off in the sign-in system.
 - The database refuses to delete a row from `users` while that person still has rows in `files`.
-- Nothing in the code deletes from Backblaze.
+- The only things ever removed from Backblaze are canceled uploads, old backups, and files or older versions
+  that someone deleted forever or that were deleted or replaced more than 30 days ago.
 
 When you build account deletion, set `account_status` to `pending_deletion`, wait a while so the person
 can change their mind, then remove the files as a separate step they've clearly agreed to.

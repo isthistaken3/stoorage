@@ -1,6 +1,6 @@
-/** Stoorage Cloudflare Worker: clean URL routing, matching server.py, the early-access form, sign-in and files. */
+/** Kivero Storage Cloudflare Worker: clean URL routing, matching server.py, the early-access form, sign-in and files. */
 import { authMethods, isLocal, type AuthEnv } from "./auth-server";
-import { handleStorage, isStorageRoute, type StorageEnv } from "./storage";
+import { handleStorage, isStorageRoute, readBody, type StorageEnv } from "./storage";
 
 export { AuthServer } from "./auth-server";
 export { StorageJobs } from "./storage-jobs";
@@ -101,7 +101,7 @@ function validateInterest(input: Record<string, unknown>) {
   const values = [
     name,
     email,
-    choice("intended_use", "Please choose what you'd mainly use Stoorage for."),
+    choice("intended_use", "Please choose what you'd mainly use Kivero Storage for."),
     choice("storage_needed", "Please choose roughly how much storage you'd need."),
     choice("current_provider"),
     motivation || null,
@@ -121,13 +121,11 @@ async function submitInterest(request: Request, env: Env): Promise<Response> {
   }
 
   const tooLarge = () => fail(413, "That submission is too long. Please shorten your answers.");
-  if (Number(request.headers.get("Content-Length")) > MAX_BODY_LENGTH) return tooLarge();
-
   let input: unknown;
   try {
-    const body = await request.text();
-    if (body.length > MAX_BODY_LENGTH) return tooLarge();
-    input = JSON.parse(body);
+    const body = await readBody(request, MAX_BODY_LENGTH);
+    if (!body) return tooLarge();
+    input = JSON.parse(new TextDecoder().decode(body));
   } catch {
     // Handled below, along with JSON that isn't an object.
   }
@@ -174,8 +172,12 @@ async function submitInterest(request: Request, env: Env): Promise<Response> {
 
 /** /api/auth/*: sign-in requests, all handled by AuthServer. */
 async function handleAuth(request: Request, env: Env): Promise<Response> {
-  if (Number(request.headers.get("Content-Length")) > 64_000) return fail(413, "That request is too long.");
   try {
+    if (request.body) {
+      const body = await readBody(request, 64_000);
+      if (!body) return fail(413, "That request is too long.");
+      request = new Request(request, { body });
+    }
     // "enam" (eastern North America) is where the D1 database is.
     const server = env.AUTH.get(env.AUTH.idFromName("auth"), { locationHint: "enam" });
     const result = await server.fetch(request);
@@ -189,42 +191,64 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   }
 }
 
+/**
+ * Rules for browsers. Even if someone found a way to put a script on a page, it couldn't load code
+ * from elsewhere, run inline code, or send anything to other servers.
+ */
+const PAGE_POLICY = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: https://*.googleusercontent.com",
+  "connect-src 'self' https://*.backblazeb2.com", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+].join("; ");
+
+/** Adds the headers that every reply should have. Ones that are already set stay as they are. */
+function protect(response: Response, url: URL): Response {
+  const copy = new Response(response.body, response);
+  const set = (name: string, value: string) => { if (!copy.headers.has(name)) copy.headers.set(name, value); };
+  set("X-Content-Type-Options", "nosniff");
+  set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (url.protocol === "https:") set("Strict-Transport-Security", "max-age=31536000");
+  if (copy.headers.get("Content-Type")?.startsWith("text/html")) {
+    set("Content-Security-Policy", PAGE_POLICY);
+    set("X-Frame-Options", "DENY");
+  }
+  return copy;
+}
+
 export default {
-  async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
-    const url = new URL(request.url);
-    const route = url.pathname.replace(/\/+$/, "") || "/";
-
-    if (route === "/api/interest") return submitInterest(request, env);
-
-    // Passwords, files and session cookies must never travel unencrypted.
-    const isAuth = url.pathname.startsWith("/api/auth/");
-    const isPrivate = route === "/account" || route === "/files" || route.startsWith("/files/");
-    if ((isAuth || isPrivate || isStorageRoute(url.pathname)) && url.protocol === "http:" && !isLocal(url)) {
-      url.protocol = "https:";
-      return Response.redirect(url.href, 308);
-    }
-    if (isAuth) return handleAuth(request, env);
-    if (isStorageRoute(url.pathname)) return handleStorage(request, env, ctx, url);
-    if (route === "/api/auth-methods") return reply(200, authMethods(env, url));
-
-    const redirect = REDIRECTS.get(route);
-    if (redirect) {
-      const target = new URL(redirect, url);
-      target.search = url.search;
-      return Response.redirect(target.href, 301);
-    }
-
-    const page = PAGES.get(route);
-    if (page) {
-      const response = await env.ASSETS.fetch(new Request(new URL(page, url), request));
-      if (!isPrivate) return response;
-      // Stops other sites from showing these pages in a frame and tricking people into clicking.
-      const framed = new Response(response.body, response);
-      framed.headers.set("X-Frame-Options", "DENY");
-      return framed;
-    }
-
-    // Styles, scripts and fonts; anything unknown is a 404.
-    return env.ASSETS.fetch(request);
+  async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
+    return protect(await respond(request, env, ctx), new URL(request.url));
   },
 };
+
+type Context = { waitUntil(promise: Promise<unknown>): void };
+
+async function respond(request: Request, env: Env, ctx: Context): Promise<Response> {
+  const url = new URL(request.url);
+  const route = url.pathname.replace(/\/+$/, "") || "/";
+
+  if (route === "/api/interest") return submitInterest(request, env);
+
+  // Passwords, files and session cookies must never travel unencrypted.
+  const isAuth = url.pathname.startsWith("/api/auth/");
+  const isPrivate = route === "/account" || route === "/files" || route.startsWith("/files/");
+  if ((isAuth || isPrivate || isStorageRoute(url.pathname)) && url.protocol === "http:" && !isLocal(url)) {
+    url.protocol = "https:";
+    return Response.redirect(url.href, 308);
+  }
+  if (isAuth) return handleAuth(request, env);
+  if (isStorageRoute(url.pathname)) return handleStorage(request, env, ctx, url);
+  if (route === "/api/auth-methods") return reply(200, authMethods(env, url));
+
+  const redirect = REDIRECTS.get(route);
+  if (redirect) {
+    const target = new URL(redirect, url);
+    target.search = url.search;
+    return Response.redirect(target.href, 301);
+  }
+
+  const page = PAGES.get(route);
+  if (page) return env.ASSETS.fetch(new Request(new URL(page, url), request));
+
+  // Styles, scripts and fonts; anything unknown is a 404.
+  return env.ASSETS.fetch(request);
+}

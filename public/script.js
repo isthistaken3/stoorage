@@ -1,4 +1,4 @@
-/* Shared behavior for all Stoorage pages (loaded with defer). */
+/* Shared behavior for all Kivero Storage pages (loaded with defer). */
 const menuButton = document.querySelector(".menu-toggle");
 
 const setMenuOpen = (open) => menuButton.setAttribute("aria-expanded", String(open));

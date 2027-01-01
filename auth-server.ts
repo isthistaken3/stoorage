@@ -58,11 +58,11 @@ const codeEmail = (intro: string) => (code?: string) =>
   `${intro}\n\n${code}\n\nIt works once, for 10 minutes. If you didn't ask for it, ignore this email and don't share the code.\n`;
 
 const EMAILS: Record<EmailType, { subject: string; text(code?: string): string }> = {
-  "email-verification": { subject: "Your Stoorage code", text: codeEmail("Enter this code to confirm your email address:") },
-  "forget-password": { subject: "Reset your Stoorage password", text: codeEmail("Enter this code to choose a new password:") },
+  "email-verification": { subject: "Your Kivero Storage code", text: codeEmail("Enter this code to confirm your email address:") },
+  "forget-password": { subject: "Reset your Kivero Storage password", text: codeEmail("Enter this code to choose a new password:") },
   "existing-account": {
-    subject: "You already have a Stoorage account",
-    text: () => "Someone tried to create a Stoorage account with this email address, but it already has one.\n\n" +
+    subject: "You already have a Kivero Storage account",
+    text: () => "Someone tried to create a Kivero Storage account with this email address, but it already has one.\n\n" +
       "If it was you, sign in the way you did before, or choose \"Forgot your password?\". If it wasn't, you can ignore this email.\n",
   },
 };
@@ -182,7 +182,7 @@ export class AuthServer extends DurableObject<AuthEnv> {
         method: "POST",
         headers: { "api-key": this.env.BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
-          sender: { name: "Stoorage", email: this.env.EMAIL_FROM },
+          sender: { name: "Kivero Storage", email: this.env.EMAIL_FROM },
           to: [{ email }],
           subject,
           textContent: text(code),

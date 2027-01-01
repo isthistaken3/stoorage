@@ -6,7 +6,7 @@
  * - Permanent deletion is only requested here. storage-jobs.ts carries it out.
  */
 import type { Database } from "./auth-server";
-import { B2, B2Error, isB2Ready, type B2Env } from "./b2";
+import { B2, B2Error, isB2Ready, MAX_SENDING_TIME, type B2Env, type StoredObject } from "./b2";
 
 export interface StorageEnv extends B2Env {
   DB: Database;
@@ -33,7 +33,9 @@ const HOUR = 3_600_000;
 const UPLOAD_IDLE_TIME = 2 * HOUR; // An upload is given up after this long without progress...
 const UPLOAD_MAX_TIME = 24 * HOUR; // ...or after this long in total.
 const LINK_SECONDS = 15 * 60;
-const SENDING_TIME = 2 * 60_000;
+/** Until this has passed, an upload marked as sending may still reach Backblaze. Its space is never given back before then. */
+export const SENDING_TIME = MAX_SENDING_TIME + 60_000;
+const SETTLE_TIME = 30_000; // After a broken connection, in case the data got through anyway.
 const PAGE_SIZE = 100;
 const MAX_SELECTED = 100; // Items changed by one request.
 const MAX_THUMBNAIL = 3_000_000; // Bigger pictures get an icon, so that browsing stays quick.
@@ -61,8 +63,8 @@ const NOT_READY = "File storage isn't set up yet.";
 
 /** Messages from the database triggers, turned into replies. */
 const LIMIT_REFUSALS: Record<string, [number, string]> = {
-  usage_unknown: [503, "Stoorage is checking how much space is left. Please try again in a minute."],
-  service_full: [507, "Stoorage as a whole doesn't have room for this right now. This isn't about your own allowance, and your files are safe."],
+  usage_unknown: [503, "Kivero Storage is checking how much space is left. Please try again in a minute."],
+  service_full: [507, "Kivero Storage as a whole doesn't have room for this right now. This isn't about your own allowance, and your files are safe."],
   user_full: [507, "This doesn't fit in the space you have left. Older versions and the recycle bin count too."],
   account_inactive: [403, "This account can't upload files right now."],
   too_many_uploads: [429, "Too many uploads are open. Please finish or cancel some first."],
@@ -82,10 +84,35 @@ const history = (db: Database, fileId: string, userId: string, action: string) =
 
 // ------------------------------------------------------------------ Reading requests
 
+/** The body, or null if it's longer than `max` bytes. Stops reading there, because the stated length can be missing or wrong. */
+export async function readBody(request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (Number(request.headers.get("Content-Length")) > max) return null;
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = (await reader?.read()) ?? { done: true, value: undefined };
+    if (done) break;
+    length += value!.length;
+    if (length > max) {
+      await reader!.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value!);
+  }
+  const body = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.length;
+  }
+  return body;
+}
+
 async function readJson(request: Request): Promise<Json> {
-  const text = Number(request.headers.get("Content-Length")) > 30_000 ? "" : await request.text();
+  const body = await readBody(request, 30_000);
   try {
-    const input = JSON.parse(text);
+    const input = JSON.parse(new TextDecoder().decode(body ?? new Uint8Array()));
     if (typeof input === "object" && input !== null && !Array.isArray(input)) return input;
   } catch {
     // Handled below.
@@ -275,7 +302,7 @@ async function receivePart(request: Request, env: StorageEnv, upload: Reservatio
 }
 
 /** A whole small file. */
-async function receiveFile(request: Request, env: StorageEnv, upload: Reservation): Promise<Response> {
+async function receiveFile(request: Request, env: StorageEnv, ctx: Context, upload: Reservation): Promise<Response> {
   if (upload.status === "completed") return reply(200, { fileId: upload.file_id });
   requireOpen(upload);
   if (upload.part_size) throw new Refusal(409, "bad_request", "This file has to be sent in parts.");
@@ -289,26 +316,32 @@ async function receiveFile(request: Request, env: StorageEnv, upload: Reservatio
   ).bind(isoTime(), upload.id, isoTime(-SENDING_TIME)).run();
   if (!claimed.meta.changes) throw new Refusal(409, "still_sending", "This file is already being uploaded.");
 
-  const b2 = new B2(env);
-  if (upload.sending_at) {
-    // An earlier attempt may have arrived even though its reply didn't.
-    const earlier = await finishUpload(env.DB, b2, upload.id);
-    if (earlier) return reply(200, earlier);
-  }
-  try {
-    await b2.put(upload.b2_object_key, request.body, upload.reserved_bytes, upload.mime_type!);
-  } catch (error) {
-    // B2 gave a clear "no", so nothing was stored and it's safe to try again at once.
-    if (error instanceof B2Error) {
-      await env.DB.prepare("UPDATE upload_reservations SET sending_at = ? WHERE id = ? AND status = 'pending'")
-        .bind(isoTime(-SENDING_TIME), upload.id).run();
+  const send = async (): Promise<Response> => {
+    const b2 = new B2(env);
+    try {
+      // An earlier attempt may have arrived even though its reply didn't.
+      const earlier = upload.sending_at && await finishUpload(env.DB, b2, upload.id);
+      if (earlier) return reply(200, earlier);
+      await b2.put(upload.b2_object_key, request.body, upload.reserved_bytes, upload.mime_type!);
+      const file = await finishUpload(env.DB, b2, upload.id);
+      if (file) return reply(200, file);
+      requireOpen(await requireUpload(env.DB, upload.user_id, upload.id)); // Canceled meanwhile. storage-jobs.ts clears it away.
+      throw new Error(`Backblaze accepted upload ${upload.id} but doesn't list it`);
+    } catch (error) {
+      // After a clear "no" it's safe to try again at once. Otherwise, wait a little first.
+      const settled = error instanceof B2Error || error instanceof Refusal;
+      await stoppedSending(env.DB, upload.id, settled ? 0 : SETTLE_TIME);
+      throw error;
     }
-    throw error;
-  }
-  const file = await finishUpload(env.DB, b2, upload.id);
-  if (!file) throw new Error(`Backblaze accepted upload ${upload.id} but doesn't list it`);
-  return reply(200, file);
+  };
+  const sent = send();
+  ctx.waitUntil(sent.catch(() => {})); // So the note above is made even if the visitor has gone.
+  return sent;
 }
+
+/** Notes that nothing is on its way to Backblaze any more, or won't be after `wait`. */
+const stoppedSending = (db: Database, id: string, wait = 0) =>
+  db.prepare("UPDATE upload_reservations SET sending_at = ? WHERE id = ? AND status = 'pending'").bind(isoTime(wait - SENDING_TIME), id).run();
 
 /** Checks every part with Backblaze, joins them, and records the file. */
 async function completeUpload(env: StorageEnv, upload: Reservation): Promise<Response> {
@@ -320,6 +353,19 @@ async function completeUpload(env: StorageEnv, upload: Reservation): Promise<Res
     if (error instanceof B2Error && error.status === 404) return null; // Already joined by an earlier try.
     throw error;
   });
+  // Joining the parts makes a file, so the space mustn't be given back while that's under way.
+  const marked = await env.DB.prepare("UPDATE upload_reservations SET sending_at = ? WHERE id = ? AND status = 'pending' AND closed_at IS NULL")
+    .bind(isoTime(), upload.id).run();
+  if (!marked.meta.changes) return completeUpload(env, await requireUpload(env.DB, upload.user_id, upload.id));
+  try {
+    return await joinParts(env, b2, upload, parts);
+  } catch (error) {
+    await stoppedSending(env.DB, upload.id, error instanceof Refusal ? 0 : SETTLE_TIME);
+    throw error;
+  }
+}
+
+async function joinParts(env: StorageEnv, b2: B2, upload: Reservation, parts: Awaited<ReturnType<B2["parts"]>> | null): Promise<Response> {
   if (parts) {
     const good = new Map(parts.map((item) => [item.part, item]));
     const missing: number[] = [];
@@ -329,7 +375,7 @@ async function completeUpload(env: StorageEnv, upload: Reservation): Promise<Res
     if (missing.length || parts.length !== partCount(upload)) {
       throw new Refusal(409, "parts_missing", "Some of the file didn't arrive.", { missing });
     }
-    await b2.finishMultipart(upload.b2_object_key, upload.b2_upload_id, parts.sort((a, b) => a.part - b.part)).catch((error) => {
+    await b2.finishMultipart(upload.b2_object_key, upload.b2_upload_id!, parts.sort((a, b) => a.part - b.part)).catch((error) => {
       if (!(error instanceof B2Error && error.status === 404)) throw error;
     });
   }
@@ -396,7 +442,11 @@ export async function finishUpload(db: Database, b2: B2, id: string): Promise<{ 
       if (!upload || upload.status !== "pending") return doneResult(db, upload);
       if (upload.closed_at) return null;
       if (attempt >= 3) throw error;
-      if (isNameTaken(error)) name = await freeName(db, "files", upload.user_id, upload.folder_id, name);
+      if (isNameTaken(error)) {
+        const folder = await db.prepare("SELECT id FROM folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
+          .bind(upload.folder_id, upload.user_id).first<{ id: string }>(); // Where it's really going. See above.
+        name = await freeName(db, "files", upload.user_id, folder?.id ?? null, name);
+      }
       continue;
     }
     // Copies left by a repeated attempt at this same upload. Nothing refers to them.
@@ -428,6 +478,7 @@ function sendHeaders(name: string, type: string, inline: boolean): Record<string
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
+    "Cross-Origin-Resource-Policy": "same-origin", // Other websites can't show or measure it.
     // Even if a browser misread the file, nothing in it could run. Browsers' PDF viewers don't work in a sandbox.
     "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'${type === "application/pdf" ? "" : "; sandbox"}`,
   };
@@ -668,7 +719,12 @@ async function createFolder(db: Database, userId: string, input: Json): Promise<
   const { total } = (await db.prepare("SELECT count(*) AS total FROM folders WHERE user_id = ?").bind(userId).first<{ total: number }>())!;
   if (total >= 5000) throw new Refusal(507, "too_many_folders", "You've reached 5,000 folders, which is the most one account can have.");
   try {
-    await db.prepare("INSERT INTO folders (id, user_id, parent_id, name) VALUES (?, ?, ?, ?)").bind(id, userId, parentId, name).run();
+    // Checked again as it's saved, in case the folder it goes in was deleted a moment ago.
+    const { meta } = await db.prepare(
+      `INSERT INTO folders (id, user_id, parent_id, name) SELECT ?1, ?2, ?3, ?4
+       WHERE ?3 IS NULL OR EXISTS (SELECT 1 FROM folders WHERE id = ?3 AND user_id = ?2 AND deleted_at IS NULL)`,
+    ).bind(id, userId, parentId, name).run();
+    if (!meta.changes) throw new Refusal(404, "folder_not_found", "That folder wasn't found. It may have been moved or deleted.");
     return reply(201, { id, name });
   } catch (error) {
     if (!isNameTaken(error)) throw error;
@@ -703,24 +759,28 @@ async function trashItem(db: Database, userId: string, kind: string, id: string)
 /** Puts something back where it was, or at the top level if that folder is gone. */
 async function restoreItem(db: Database, userId: string, kind: "files" | "folders", id: string): Promise<Response> {
   const parent = kind === "files" ? "folder_id" : "parent_id";
-  const item = await db.prepare(
+  const find = () => db.prepare(
     `SELECT i.name, p.id AS parent FROM ${kind} i LEFT JOIN folders p ON p.id = i.${parent} AND p.user_id = i.user_id AND p.deleted_at IS NULL
      WHERE i.id = ? AND i.user_id = ? AND i.deleted_at IS NOT NULL AND i.purging_at IS NULL AND ${kind === "files" ? "i.trashed_with IS NULL" : "i.trashed_with = i.id"}`,
   ).bind(id, userId).first<{ name: string; parent: string | null }>();
-  if (!item) throw notFound();
   for (let attempt = 0; ; attempt++) {
+    const item = await find();
+    if (!item) throw notFound();
     const name = await freeName(db, kind, userId, item.parent, item.name);
     const back = db.prepare(`UPDATE ${kind} SET deleted_at = NULL, trashed_with = NULL, name = ?, ${parent} = ?, updated_at = ?
       WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL AND purging_at IS NULL`).bind(name, item.parent, isoTime(), id, userId);
+    // Undoes the whole restore if the folder it goes back to was deleted a moment ago.
+    const check = db.prepare(`SELECT CASE WHEN ?1 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id = ?1 AND deleted_at IS NULL)
+      THEN json('folder_gone') END`).bind(item.parent);
     try {
-      await db.batch(kind === "files" ? [back, history(db, id, userId, "restored")] : [
-        back,
+      await db.batch(kind === "files" ? [check, back, history(db, id, userId, "restored")] : [
+        check, back,
         db.prepare("UPDATE folders SET deleted_at = NULL, trashed_with = NULL WHERE trashed_with = ? AND user_id = ? AND purging_at IS NULL").bind(id, userId),
         db.prepare("UPDATE files SET deleted_at = NULL, trashed_with = NULL WHERE trashed_with = ? AND user_id = ? AND purging_at IS NULL").bind(id, userId),
       ]);
       return reply(200, { id, name, folderId: item.parent });
     } catch (error) {
-      if (!isNameTaken(error) || attempt >= 3) throw error;
+      if (!(isNameTaken(error) || /malformed JSON/.test(String(error))) || attempt >= 3) throw error;
     }
   }
 }
@@ -881,6 +941,27 @@ async function purgeVersion(env: StorageEnv, ctx: Context, userId: string, fileI
 
 // ------------------------------------------------------------------ Administrators
 
+/** Every part of the newest finished backup, or of the one asked for, in order. The last part's name ends in "-last". */
+function findBackup(objects: StoredObject[], wanted: string | null): StoredObject[] | null {
+  const backups = new Map<string, StoredObject[]>();
+  for (const object of objects) {
+    const name = object.key.split("_part-")[0];
+    if (!object.marker) backups.set(name, [...backups.get(name) ?? [], object]);
+  }
+  for (const [name, stored] of [...backups].sort(([a], [b]) => (a < b ? 1 : -1))) {
+    if (!name.startsWith(`backups/${wanted ?? ""}`)) continue;
+    const parts: StoredObject[] = [];
+    for (let number = 1; ; number++) {
+      const start = `${name}_part-${String(number).padStart(3, "0")}`;
+      const part = stored.filter((object) => object.key.startsWith(start)).sort((a, b) => b.modified.localeCompare(a.modified))[0];
+      if (!part) break;
+      parts.push(part);
+      if (part.key.includes("-last.")) return parts;
+    }
+  }
+  return null;
+}
+
 async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url: URL, adminId: string, path: string): Promise<Response> {
   const db = env.DB;
   if (path === "storage" && request.method === "GET") {
@@ -916,14 +997,29 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
   if (path === "backup" && request.method === "GET") {
     const b2 = new B2(env);
     const { objects } = await b2.list("backups/");
-    const files = objects.filter((object) => !object.marker);
-    const wanted = url.searchParams.get("name");
-    const backup = wanted ? files.find((object) => object.key === `backups/${wanted}`) : files.at(-1);
-    if (!backup) throw new Refusal(404, "no_backup", "There's no database backup yet. One is made every day.");
-    const source = await b2.get(backup.key, backup.versionId, new Headers());
-    if (!source.ok) throw new B2Error(source.status, "backup", "download");
-    await audit(db, adminId, "backup.downloaded", "backup", backup.key).run();
-    return new Response(source.body, { headers: sendHeaders(backup.key.slice("backups/".length), "application/octet-stream", false) });
+    const wanted = url.searchParams.get("name"); // The date of an older one, in case the newest is no good.
+    const parts = findBackup(objects, wanted);
+    if (!parts) {
+      throw new Refusal(404, "no_backup", wanted ? "There's no complete backup with that name." : "There's no database backup yet. One is made every day.");
+    }
+    const name = parts[0].key.slice("backups/".length).split("_part-")[0];
+    await audit(db, adminId, "backup.downloaded", "backup", name).run();
+    // Zipped files can be joined end to end, so a backup in several parts downloads as one file.
+    const { readable, writable } = new TransformStream();
+    ctx.waitUntil((async () => {
+      try {
+        for (const part of parts) {
+          const source = await b2.get(part.key, part.versionId, new Headers());
+          if (!source.ok || !source.body) throw new B2Error(source.status, "backup", "download");
+          await source.body.pipeTo(writable, { preventClose: true });
+        }
+        await writable.close();
+      } catch (error) {
+        console.error("Downloading a backup failed:", error);
+        await writable.abort(error).catch(() => {}); // The browser shows a failed download, not a short file.
+      }
+    })());
+    return new Response(readable, { headers: sendHeaders(`${name}.sql.gz`, "application/octet-stream", false) });
   }
   const user = path.match(/^users\/([\w-]{1,64})$/)?.[1];
   if (user && request.method === "PATCH") {
@@ -954,7 +1050,7 @@ async function route(request: Request, env: StorageEnv, ctx: Context, url: URL):
 
   const reading = method === "GET" || method === "HEAD";
   // Other websites can't make changes using someone's sign-in.
-  if (!reading && request.headers.get("Origin") !== url.origin) throw new Refusal(403, "wrong_site", "Please use the Stoorage website.");
+  if (!reading && request.headers.get("Origin") !== url.origin) throw new Refusal(403, "wrong_site", "Please use the Kivero Storage website.");
   if (!(await env.STORAGE_LIMITER.limit({ key: user.id })).success) throw new Refusal(429, "slow_down", "Too many requests. Please wait a minute.");
 
   const [section, id, action, extra, last] = url.pathname.replace(/\/+$/, "").slice("/api/".length).split("/");
@@ -1016,8 +1112,8 @@ async function route(request: Request, env: StorageEnv, ctx: Context, url: URL):
       return reply(200, { ...describeUpload(upload), arrived: parts.filter((item) => item.size === partSize(upload, item.part)).map((item) => item.part) });
     }
     case "POST uploads/:id/parts": return partLinks(env, await requireUpload(db, user.id, id), await readJson(request));
-    case "PUT uploads/:id/parts/:id": return receivePart(request, env, await requireUpload(db, user.id, id), Number(extra));
-    case "PUT uploads/:id/content": return receiveFile(request, env, await requireUpload(db, user.id, id));
+    case "PUT uploads/:id/parts/:id": return receivePart(request, env, await requireUpload(db, user.id, id), /^[1-9]\d{0,4}$/.test(extra ?? "") ? Number(extra) : 0);
+    case "PUT uploads/:id/content": return receiveFile(request, env, ctx, await requireUpload(db, user.id, id));
     case "POST uploads/:id/complete": return completeUpload(env, await requireUpload(db, user.id, id));
     case "DELETE uploads/:id": {
       await requireUpload(db, user.id, id);

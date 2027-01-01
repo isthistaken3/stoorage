@@ -1,7 +1,7 @@
 /* Applies the saved theme. Loaded in <head> without defer so the page never flashes the wrong colors. */
 const THEMES = ["light", "dark", "system"];
 const DEFAULT_THEME = "dark";
-const THEME_KEY = "stoorage-theme";
+const THEME_KEY = "kivero-theme";
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 const applyTheme = (saved) => {

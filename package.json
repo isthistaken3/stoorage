@@ -1,5 +1,5 @@
 {
-  "name": "stoorage",
+  "name": "kivero-storage",
   "private": true,
   "type": "module",
   "dependencies": {

@@ -25,9 +25,11 @@ just random names. There are three kinds of copy:
 2. **Daily backups** in the bucket under `backups/`, for about 14 days. They leave out sign-in sessions
    and codes. They're in the same bucket as the files, so they don't help if the bucket is lost.
 3. **Your own copy.** Once a week, choose **Download the latest backup** in the Administrator section of
-   the Settings page and keep it somewhere private. It contains email addresses and scrambled passwords. Large
-   databases have several parts, and the button only gives you the last. In that case, run
-   `npx wrangler d1 export stoorage --remote --output stoorage.sql` instead.
+   the Settings page and keep it somewhere private. It contains email addresses and scrambled passwords.
+   To get an older one, add its date to the address: `/api/admin/backup?name=2027-01-15`.
+
+Administrators get a notice if there hasn't been a backup for 3 days, or if the daily check stops finishing.
+You can make a copy yourself at any time with `npx wrangler d1 export stoorage --remote --output stoorage.sql`.
 
 ## Undo a database mistake from the last 7 days
 
@@ -42,14 +44,20 @@ database has forgotten them. Files deleted forever after that time show up as mi
 
 ## Rebuild the database from a daily backup
 
-1. Unzip the `.sql.gz` file. If there are several parts, you need them all.
+1. Unzip the `.sql.gz` file you downloaded. It's one file, called `backup.sql` below. If the website is down, take
+   the backup from `backups/` in the bucket instead. A big one has several parts there, and the last
+   one's name ends in `-last`. You need every part, loaded in order.
 2. Create an empty database: `npx wrangler d1 create stoorage-restored`
 3. In `wrangler.jsonc`, change `database_name` and `database_id` to the new ones.
 4. Create the tables: `npx wrangler d1 migrations apply stoorage-restored --remote`
-5. Load each part in order:
-   `npx wrangler d1 execute stoorage-restored --remote --file backup-part-001.sql`
+5. Load it: `npx wrangler d1 execute stoorage-restored --remote --file backup.sql`
 6. Commit and push `wrangler.jsonc`. Everyone has to sign in again.
 7. Choose **Check storage now**. Keep the old database until everything looks right.
+
+Files uploaded after the backup was made show up as unexplained. In Backblaze, their names start with `u/`
+and the owner's ID, so you can still tell whose they are, but not what they were called.
+
+Never run a test copy of Kivero Storage against the real bucket. It would delete old backups it thinks are its own.
 
 ## When the daily check reports a problem
 

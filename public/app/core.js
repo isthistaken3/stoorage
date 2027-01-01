@@ -28,14 +28,14 @@ export const iconButton = (label, iconName, properties = {}) =>
 /** Remembers small preferences in this browser. */
 export const preference = (name, fallback) => {
   try {
-    return localStorage.getItem(`stoorage-${name}`) ?? fallback;
+    return localStorage.getItem(`kivero-${name}`) ?? fallback;
   } catch {
     return fallback;
   }
 };
 export const savePreference = (name, value) => {
   try {
-    localStorage.setItem(`stoorage-${name}`, value);
+    localStorage.setItem(`kivero-${name}`, value);
   } catch {
     // Storage is blocked: it still applies until the page is closed.
   }
@@ -91,7 +91,7 @@ export const api = async (method, path, body) => {
     });
     result = await response.json();
   } catch {
-    throw Object.assign(new Error("We couldn't reach Stoorage. Please check your connection and try again."), { status: 0 });
+    throw Object.assign(new Error("We couldn't reach Kivero Storage. Please check your connection and try again."), { status: 0 });
   }
   if (response.ok) return result;
   if (response.status === 401) onSignedOut();

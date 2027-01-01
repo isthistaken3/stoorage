@@ -1,16 +1,16 @@
 # Backblaze B2 setup
 
 The code is finished. Until the five secrets in step 4 are saved,
-<https://get.stoorage.workers.dev/files> says file storage isn't open yet, and nothing can be uploaded.
+<https://storage.kivero.workers.dev/files> says file storage isn't open yet, and nothing can be uploaded.
 
 ## 1. Create the account and set spending limits
 
 1. Sign up at <https://www.backblaze.com/sign-up/cloud-storage> and turn on **B2 Cloud Storage**.
-   The first 10 GB is free. Stoorage stops uploads at 9.5 GB.
+   The first 10 GB is free. Kivero Storage stops uploads at 9.5 GB.
 2. Open **Caps & Alerts**, then **Edit Caps**. Clear **No Cap** for every category, enter **$0** and
    choose **Update Caps**. Without caps, Backblaze says charges are unlimited.
 3. Don't use this Backblaze account for anything else. Other buckets share the free 10 GB, and
-   Stoorage can't see them.
+   Kivero Storage can't see them.
 
 ## 2. Create the bucket
 
@@ -18,13 +18,13 @@ Open **Buckets**, then **Create a Bucket**:
 
 | Setting | Choose |
 |---|---|
-| Name | Anything unused, such as `stoorage-files-` and some random letters. Don't use personal details |
+| Name | Anything unused, such as `kivero-storage-` and some random letters. Don't use personal details |
 | Files in bucket are | **Private** |
 | Default Encryption | **Enable** |
 | Object Lock | **Disable**. It would stop people from permanently deleting their files |
 
 Leave **Lifecycle Settings** on **Keep all versions**. Other rules can delete people's files without
-Stoorage knowing. Write down the bucket's **Endpoint**.
+Kivero Storage knowing. Write down the bucket's **Endpoint**.
 
 ## 3. Create the application key
 
@@ -41,25 +41,25 @@ Backblaze shows the `applicationKey` only once. Keep the page open until step 4 
 
 ## 4. Save the five secrets in Cloudflare
 
-Open the Worker named **get**, then **Settings**, then **Variables and Secrets**. Add each of these
+Open the Worker named **storage**, then **Settings**, then **Variables and Secrets**. Add each of these
 with the type **Secret**, then deploy the change from that page:
 
 | Name | Value | Example of the format |
 |---|---|---|
 | `B2_ENDPOINT` | The bucket's Endpoint | `s3.us-east-005.backblazeb2.com` |
 | `B2_REGION` | The middle part of the endpoint | `us-east-005` |
-| `B2_BUCKET` | The bucket's name | `stoorage-files-k3v9` |
+| `B2_BUCKET` | The bucket's name | `kivero-storage-k3v9` |
 | `B2_KEY_ID` | `keyID` | Letters and numbers |
 | `B2_APPLICATION_KEY` | `applicationKey` | Longer, shown only once |
 
 Or use Wrangler. Each command asks for the value, so it isn't saved in your command history:
 
 ```
-npx wrangler secret put B2_ENDPOINT --name get
-npx wrangler secret put B2_REGION --name get
-npx wrangler secret put B2_BUCKET --name get
-npx wrangler secret put B2_KEY_ID --name get
-npx wrangler secret put B2_APPLICATION_KEY --name get
+npx wrangler secret put B2_ENDPOINT --name storage
+npx wrangler secret put B2_REGION --name storage
+npx wrangler secret put B2_BUCKET --name storage
+npx wrangler secret put B2_KEY_ID --name storage
+npx wrangler secret put B2_APPLICATION_KEY --name storage
 ```
 
 Never put these in `wrangler.jsonc`, `.dev.vars.example`, a chat or a screenshot.
@@ -76,13 +76,13 @@ Sign in to the site once. Then, in Cloudflare, open **Storage & databases**, **D
 UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
 ```
 
-An **Administrator** section appears on the Settings page (<https://get.stoorage.workers.dev/files/settings>).
-It shows how full Stoorage is, lets you change anyone's allowance and the warning levels, and lists the
+An **Administrator** section appears on the Settings page (<https://storage.kivero.workers.dev/files/settings>).
+It shows how full Kivero Storage is, lets you change anyone's allowance and the warning levels, and lists the
 feedback people send. You'll also get the 8.5 GB and 9 GB warnings.
 
 ## 6. Test it
 
-Open <https://get.stoorage.workers.dev/files>. The first visit starts a check of the bucket, so wait a
+Open <https://storage.kivero.workers.dev/files>. The first visit starts a check of the bucket, so wait a
 minute and reload. Use files you don't mind losing.
 
 1. Upload a small file, several at once, a folder, and one file over 20 MB. Drag and drop some too.
@@ -114,7 +114,7 @@ bucket. Without it they go through Cloudflare instead, which works but uses more
 3. In Windows PowerShell, run this with your bucket's name:
 
 ```powershell
-b2 bucket update --cors-rules '[{\"corsRuleName\":\"stoorageUploads\",\"allowedOrigins\":[\"https://get.stoorage.workers.dev\"],\"allowedOperations\":[\"s3_put\"],\"allowedHeaders\":[],\"maxAgeSeconds\":3600}]' YOUR-BUCKET allPrivate
+b2 bucket update --cors-rules '[{\"corsRuleName\":\"kiveroStorageUploads\",\"allowedOrigins\":[\"https://storage.kivero.workers.dev\"],\"allowedOperations\":[\"s3_put\"],\"allowedHeaders\":[],\"maxAgeSeconds\":3600}]' YOUR-BUCKET allPrivate
 ```
 
 4. Run `b2 account clear`, so the master key isn't left on your computer.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stoorage local development server with clean URL routing."""
+"""Kivero Storage local development server with clean URL routing."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,7 +22,7 @@ for section in SECTIONS:
     REDIRECTS[f"/{section}"] = REDIRECTS[f"/{section}.html"] = f"/#{section}"
 
 
-class StoorageHandler(SimpleHTTPRequestHandler):
+class StorageHandler(SimpleHTTPRequestHandler):
     def send_head(self):
         """Redirect old URLs to their new address (keep in sync with index.ts)."""
         parts = urlsplit(self.path)
@@ -74,7 +74,7 @@ class StoorageHandler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     mimetypes.add_type("text/css", ".css")
     mimetypes.add_type("application/javascript", ".js")
-    server = ThreadingHTTPServer((HOST, PORT), partial(StoorageHandler, directory=ROOT))
+    server = ThreadingHTTPServer((HOST, PORT), partial(StorageHandler, directory=ROOT))
     print(f"Serving files from: {ROOT}")
     print(f"Local:  http://127.0.0.1:{PORT}")
     print(f"Public: http://173.75.227.87:{PORT}")
@@ -82,6 +82,6 @@ if __name__ == "__main__":
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping Stoorage development server...")
+        print("\nStopping Kivero Storage development server...")
     finally:
         server.server_close()

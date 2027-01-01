@@ -208,7 +208,7 @@ const draw = () => {
   view.end = el("div", { className: "more", hidden: !view.next }, el("span", { textContent: "Loading more…" }));
   box.replaceChildren(el("div", { className: "view-head" }, heading(), tools, view.bar), note && items.length ? el("p", { className: "view-note", textContent: note }) : "",
     items.length ? el("div", { className: "explorer", dataset: { layout, view: kind } }, columnHeads(kind), view.list) : emptyState(), view.end);
-  document.title = `${kind === "files" && view.path.length ? view.path.at(-1).name : VIEWS[kind].title} | Stoorage`;
+  document.title = `${kind === "files" && view.path.length ? view.path.at(-1).name : VIEWS[kind].title} | Kivero Storage`;
   showChosen();
   watcher.disconnect();
   if (view.next) watcher.observe(view.end);

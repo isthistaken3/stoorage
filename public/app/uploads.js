@@ -11,7 +11,7 @@ const queue = [];
 let running = 0;
 let sameForAll = "";
 let asking = Promise.resolve();
-// Turned off if this browser can't reach Backblaze, in which case parts go through Stoorage.
+// Turned off if this browser can't reach Backblaze, in which case parts go through Kivero Storage.
 let direct = true;
 let moved = 0; // Bytes that have really left the browser.
 let samples = [];
@@ -211,12 +211,12 @@ const sendParts = async (upload, info, wanted) => {
   const links = {};
   const left = [...wanted];
   const piece = (part) => file.slice((part - 1) * info.partSize, Math.min(part * info.partSize, file.size), "");
-  const throughStoorage = async (part) => {
+  const throughWorker = async (part) => {
     const result = await send(upload, `/api/uploads/${upload.id}/parts/${part}`, piece(part), part);
     if (result.status !== 200) throw failure(result);
   };
   const sendPart = async (part) => {
-    if (!direct) return throughStoorage(part);
+    if (!direct) return throughWorker(part);
     if (!links[part]) {
       const next = [part, ...left.filter((other) => !links[other])].slice(0, PARTS_AT_ONCE);
       Object.assign(links, (await api("POST", `uploads/${upload.id}/parts`, { parts: next })).links);
@@ -227,7 +227,7 @@ const sendParts = async (upload, info, wanted) => {
     if (result.status === 200) return undefined;
     if (result.status !== 0) throw failure({ status: result.status === 403 ? 503 : result.status });
     // Either the connection dropped or Backblaze doesn't allow this website yet (see backblaze-setup.md).
-    await throughStoorage(part);
+    await throughWorker(part);
     direct = false;
     return undefined;
   };
@@ -349,7 +349,7 @@ const addRow = (upload) => {
 export const addFiles = async (items, target) => {
   if (!items.length) return;
   if (hooks.serviceFull()) {
-    toast("New uploads are paused, because Stoorage as a whole has run out of room.", { tone: "error" });
+    toast("New uploads are paused, because Kivero Storage as a whole has run out of room.", { tone: "error" });
     return;
   }
   const batch = { unfinished: (await api("GET", "uploads")).uploads };

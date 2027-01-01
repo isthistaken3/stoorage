@@ -28,9 +28,9 @@ const showUsage = () => {
   $("service-full").hidden = !(usage.configured && usage.serviceFull);
   $("not-ready").hidden = usage.configured && !usage.checking;
   $("not-ready-text").textContent = usage.configured
-    ? "Stoorage is checking how much space is left. Uploads will work in a minute."
+    ? "Kivero Storage is checking how much space is left. Uploads will work in a minute."
     : "Uploads and downloads aren't open yet, because file storage is still being set up. Everything else works.";
-  // The banner above already says when all of Stoorage is full.
+  // The banner above already says when all of Kivero Storage is full.
   const notices = usage.notices.filter((notice) => notice.type !== "storage_full")
     .map((notice) => el("p", {}, el("strong", { textContent: notice.title }), notice.body ? ` ${notice.body}` : ""));
   const read = iconButton("Mark as read", "close");
@@ -57,7 +57,7 @@ const refreshUsageSoon = (seconds = 3) => { clearTimeout(usageTimer); usageTimer
 
 const choose = (input) => () => {
   if (!usage.configured) toast("Uploads aren't open yet, because file storage is still being set up.", { tone: "info" });
-  else if (usage.serviceFull) toast("New uploads are paused, because Stoorage as a whole has run out of room.", { tone: "error" });
+  else if (usage.serviceFull) toast("New uploads are paused, because Kivero Storage as a whole has run out of room.", { tone: "error" });
   else $(input).click();
 };
 const newFolder = async () => {
@@ -168,7 +168,7 @@ const drawAdmin = async (inside) => {
   const limits = el("form", { className: "admin-limits" }, numberField("warning", "Warning (GB)", totals.warning_bytes), numberField("urgent", "Urgent (GB)", totals.urgent_bytes),
     numberField("limit", "Stop uploads (GB)", totals.limit_bytes), el("button", { type: "submit", className: "button button-plain", textContent: "Save" }));
   inside.replaceChildren(
-    el("h3", { textContent: "All of Stoorage" }),
+    el("h3", { textContent: "All of Kivero Storage" }),
     el("p", { textContent: `${formatBytes(total)} of ${formatBytes(totals.limit_bytes)} used: files ${formatBytes(totals.used_bytes)}, uploads in progress ${formatBytes(totals.reserved_bytes)}, backups and anything unexplained ${formatBytes(totals.unaccounted_bytes)}.` }),
     el("p", { className: "small", textContent: `Last check: ${totals.checked_at ? formatExact(totals.checked_at) : "not yet"}${check ? ` (${check.missingFiles} missing, ${check.unknownFiles} unexplained)` : ""}. Last backup: ${totals.backed_up_at ? formatExact(totals.backed_up_at) : "not yet"}.` }),
     el("div", { className: "setting-buttons" }, checkNow, totals.backed_up_at && el("a", { className: "button button-plain", href: "/api/admin/backup", download: "", textContent: "Download the latest backup" })),
@@ -208,7 +208,7 @@ const drawFeedback = async () => {
   };
   const form = el("form", { className: "feedback-form" },
     el("div", { className: "field" }, el("span", { className: "field-label", textContent: "What is it about?" }), choices("type", TYPES, "bug", sync)),
-    el("div", { className: "field" }, el("span", { className: "field-label" }, "How happy are you with Stoorage?", ratingOptional), stars, el("p", { className: "small", textContent: "1 is very unhappy and 5 is very happy." })),
+    el("div", { className: "field" }, el("span", { className: "field-label" }, "How happy are you with Kivero Storage?", ratingOptional), stars, el("p", { className: "small", textContent: "1 is very unhappy and 5 is very happy." })),
     el("label", { className: "field" }, label, message),
     el("button", { type: "submit", className: "button button-primary", textContent: "Send" }));
   label.append(optional);
@@ -259,12 +259,12 @@ const show = async () => {
     if (page === "search" && !words) {
       leaveItems();
       box.replaceChildren(el("div", { className: "empty" }, icon("search"), el("h2", { textContent: "Search your files" }), el("p", { textContent: "Type part of a file or folder name in the box above." })));
-      document.title = "Search | Stoorage";
+      document.title = "Search | Kivero Storage";
     } else if (LISTS.includes(page)) await showItems(box, page, { folder: query.get("folder"), words });
     else {
       leaveItems();
       const [title, draw] = PAGES[page];
-      document.title = `${title} | Stoorage`;
+      document.title = `${title} | Kivero Storage`;
       if (before !== page) box.replaceChildren(el("p", { className: "loading", textContent: "Loading…" }));
       await draw();
     }
@@ -339,7 +339,7 @@ const showSignedOut = () => {
   leaveItems();
   turn++;
   document.body.classList.add("is-signed-out");
-  document.title = "Sign in | Stoorage";
+  document.title = "Sign in | Kivero Storage";
   box.replaceChildren(el("div", { className: "empty" }, el("img", { src: "/favicon.svg", alt: "", width: 44, height: 44 }), el("h1", { textContent: "Sign in to see your files" }),
     el("p", { textContent: "You've been signed out, or haven't signed in yet." }), el("div", { className: "empty-actions" }, el("a", { className: "button button-primary", href: "/account", textContent: "Sign in" }))));
 };

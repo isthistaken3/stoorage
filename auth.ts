@@ -31,6 +31,7 @@ interface AuthOptions {
 }
 
 // Better Auth's names -> the column names in migrations/0002_create_accounts_and_storage.sql.
+const DAY = 86_400_000;
 const TIMES = { createdAt: "created_at", updatedAt: "updated_at" };
 
 const NO_TOKENS = {
@@ -39,11 +40,11 @@ const NO_TOKENS = {
 
 /**
  * Deletes a sign-up that was never confirmed, so that it can't block the email's real owner.
- * Accounts that are confirmed, or that use Google or Microsoft, are never touched.
+ * Accounts that are confirmed, that use Google or Microsoft, or that anyone has ever signed in to are never touched.
  */
 const discardUnconfirmedSignUp = (DB: AuthEnv["DB"], email: string) =>
   DB.prepare(
-    `DELETE FROM users WHERE email = ? AND email_verified = 0 AND NOT EXISTS
+    `DELETE FROM users WHERE email = ? AND email_verified = 0 AND last_login_at IS NULL AND NOT EXISTS
        (SELECT 1 FROM auth_identities WHERE user_id = users.id AND provider_id <> 'credential')`,
   ).bind(email).run();
 
@@ -88,11 +89,17 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
   const microsoft = provider(env.MICROSOFT_CLIENT_ID, env.MICROSOFT_CLIENT_SECRET);
 
   return betterAuth({
-    appName: "Stoorage",
+    appName: "Kivero Storage",
     baseURL: origin,
     secret,
     database: DB as never,
     telemetry: { enabled: false },
+    // Only names and messages. The details can include things people sent, which don't belong in logs.
+    logger: {
+      level: "warn",
+      log: (level, message, ...details) => console[level === "error" ? "error" : "warn"](
+        `Sign-in: ${message}`, ...details.filter((item) => item instanceof Error).map((item) => `${item.name}: ${item.message}`)),
+    },
 
     user: {
       modelName: "users",
@@ -134,9 +141,9 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
 
     rateLimit: {
       enabled: true,
-      storage: "database",
-      modelName: "auth_rate_limits",
-      fields: { lastRequest: "last_request" },
+      // One AuthServer handles everything, so its memory is enough. Keeping these in D1 would let
+      // strangers use up its free daily writes, which would stop sign-in and uploads for everyone.
+      storage: "memory",
     },
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     // Not used by the site yet, so not offered.
@@ -192,6 +199,15 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
             code: "TOO_MANY_PASSWORDS",
             message: "Too many wrong passwords. Please wait 15 minutes, or sign in another way.",
           });
+        }
+
+        // A stolen session mustn't be enough to add another way in, or remove one. Better Auth already
+        // asks for a recent sign-in when adding a passkey or disconnecting an account.
+        if (ctx.path === "/link-social" || ctx.path === "/passkey/delete-passkey") {
+          const session = (await getSessionFromCtx(ctx))?.session;
+          if (session && Date.now() - new Date(session.createdAt).getTime() > DAY) {
+            throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Please sign out and in again before doing that." });
+          }
         }
 
         // The site always uses the redirect flow, which has the state and nonce checks.
@@ -265,7 +281,7 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
     plugins: [
       strictProviders(DB),
       emailOTP({
-        otpLength: 6,
+        otpLength: 8,
         expiresIn: 600,
         allowedAttempts: 3,
         storeOTP: "hashed",
@@ -275,7 +291,7 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
       }),
       passkey({
         rpID: new URL(origin).hostname,
-        rpName: "Stoorage",
+        rpName: "Kivero Storage",
         origin,
         schema: {
           passkey: {
