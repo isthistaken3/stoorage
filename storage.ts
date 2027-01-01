@@ -59,12 +59,12 @@ class Refusal extends Error {
 }
 
 const notFound = () => new Refusal(404, "not_found", "That wasn't found. It may have been moved or deleted.");
-const NOT_READY = "File storage isn't set up yet.";
+const NOT_READY = "File storage is temporarily unavailable. Please try again later.";
 
 /** Messages from the database triggers, turned into replies. */
 const LIMIT_REFUSALS: Record<string, [number, string]> = {
-  usage_unknown: [503, "Kivero Storage is checking how much space is left. Please try again in a minute."],
-  service_full: [507, "Kivero Storage as a whole doesn't have room for this right now. This isn't about your own allowance, and your files are safe."],
+  usage_unknown: [503, "Storage is checking how much space is left. Please try again in a minute."],
+  service_full: [507, "Storage as a whole doesn't have room for this right now. This isn't about your own allowance, and your files aren't affected."],
   user_full: [507, "This doesn't fit in the space you have left. Older versions and the recycle bin count too."],
   account_inactive: [403, "This account can't upload files right now."],
   too_many_uploads: [429, "Too many uploads are open. Please finish or cancel some first."],
@@ -1046,11 +1046,11 @@ async function route(request: Request, env: StorageEnv, ctx: Context, url: URL):
   const { method } = request;
   const cookie = request.headers.get("Cookie") ?? "";
   const user = cookie && await env.AUTH.get(env.AUTH.idFromName("auth"), { locationHint: "enam" }).whoIs(cookie, url.origin);
-  if (!user) throw new Refusal(401, "signed_out", "Please sign in first.");
+  if (!user) throw new Refusal(401, "signed_out", "Please log in first.");
 
   const reading = method === "GET" || method === "HEAD";
   // Other websites can't make changes using someone's sign-in.
-  if (!reading && request.headers.get("Origin") !== url.origin) throw new Refusal(403, "wrong_site", "Please use the Kivero Storage website.");
+  if (!reading && request.headers.get("Origin") !== url.origin) throw new Refusal(403, "wrong_site", "Please use the Storage website.");
   if (!(await env.STORAGE_LIMITER.limit({ key: user.id })).success) throw new Refusal(429, "slow_down", "Too many requests. Please wait a minute.");
 
   const [section, id, action, extra, last] = url.pathname.replace(/\/+$/, "").slice("/api/".length).split("/");

@@ -197,7 +197,7 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
         if (passwordKey && !guard.allowPassword(passwordKey)) {
           throw new APIError("TOO_MANY_REQUESTS", {
             code: "TOO_MANY_PASSWORDS",
-            message: "Too many wrong passwords. Please wait 15 minutes, or sign in another way.",
+            message: "Too many wrong passwords. Please wait 15 minutes, or log in another way.",
           });
         }
 
@@ -206,13 +206,13 @@ export function createAuth({ env, origin, secret, emailEnabled, sendEmail, guard
         if (ctx.path === "/link-social" || ctx.path === "/passkey/delete-passkey") {
           const session = (await getSessionFromCtx(ctx))?.session;
           if (session && Date.now() - new Date(session.createdAt).getTime() > DAY) {
-            throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Please sign out and in again before doing that." });
+            throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Please log out and in again before doing that." });
           }
         }
 
         // The site always uses the redirect flow, which has the state and nonce checks.
         if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.idToken) {
-          throw new APIError("BAD_REQUEST", { message: "That way of signing in isn't available." });
+          throw new APIError("BAD_REQUEST", { message: "That way of logging in isn't available." });
         }
 
         if (ctx.path === "/email-otp/send-verification-otp" && ctx.body?.type !== "email-verification") {

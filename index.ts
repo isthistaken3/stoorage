@@ -1,4 +1,4 @@
-/** Kivero Storage Cloudflare Worker: clean URL routing, matching server.py, the early-access form, sign-in and files. */
+/** Kivero Storage Cloudflare Worker: clean URL routing, matching server.py, sign-in and files. */
 import { authMethods, isLocal, type AuthEnv } from "./auth-server";
 import { handleStorage, isStorageRoute, readBody, type StorageEnv } from "./storage";
 
@@ -20,8 +20,8 @@ const PAGES = new Map([
   ["/home", "/index.html"],
   ["/support", "/support.html"],
   ["/donate", "/donate.html"],
-  ["/interest", "/interest.html"],
   ["/account", "/account.html"],
+  ["/contact", "/contact.html"],
   ["/files", "/files.html"],
 ]);
 
@@ -35,9 +35,13 @@ const REDIRECTS = new Map([
   ["/index.html", "/"],
   ["/support.html", "/support"],
   ["/donate.html", "/donate"],
-  ["/interest.html", "/interest"],
+  // The early-access list has closed, because anyone can create an account.
+  ["/interest", "/account"],
+  ["/interest.html", "/account"],
   ["/account.html", "/account"],
+  ["/contact.html", "/contact"],
   ["/files.html", "/files"],
+  ["/error.html", "/"],
 ]);
 
 // These pages are now sections of the home page.
@@ -172,6 +176,11 @@ async function submitInterest(request: Request, env: Env): Promise<Response> {
 
 /** /api/auth/*: sign-in requests, all handled by AuthServer. */
 async function handleAuth(request: Request, env: Env): Promise<Response> {
+  // Every page asks who is logged in. Without a session cookie the answer is nobody, so AuthServer isn't woken up.
+  const asksWho = request.method === "GET" && new URL(request.url).pathname === "/api/auth/get-session";
+  if (asksWho && !request.headers.get("Cookie")?.includes("better-auth.session_token=")) {
+    return Response.json(null, { headers: { "Cache-Control": "no-store" } });
+  }
   try {
     if (request.body) {
       const body = await readBody(request, 64_000);
@@ -187,7 +196,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
     return response;
   } catch (error) {
     console.error("Sign-in request failed:", error);
-    return fail(503, "Sign-in isn't available right now. Please try again in a few minutes.");
+    return fail(503, "Logging in isn't available right now. Please try again in a few minutes.");
   }
 }
 
@@ -214,9 +223,44 @@ function protect(response: Response, url: URL): Response {
   return copy;
 }
 
+/** Turns an error into a page with a way to get in touch, when it would otherwise fill someone's whole tab. */
+async function withErrorPage(response: Response, request: Request, env: Env): Promise<Response> {
+  const forPerson = request.method === "GET" && request.headers.get("Sec-Fetch-Dest") !== "iframe" && request.headers.get("Accept")?.includes("text/html");
+  const { status } = response;
+  if (status < 400 || !forPerson) return response;
+  const page = await env.ASSETS.fetch(new Request(new URL("/error.html", request.url)));
+  if (!page.ok) return response;
+  const headers = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+  const isApi = new URL(request.url).pathname.startsWith("/api/");
+  if (status === 404 && !isApi) return new Response(page.body, { status, headers }); // What error.html says already.
+
+  const problem: { message?: string; code?: string } = await (response.json() as Promise<any>).catch(() => ({})) ?? {};
+  const title = status === 401 ? "Log in to continue" : status === 404 ? "Not found" : "Something went wrong";
+  const text = problem.message || "This page couldn't be shown. Please try again in a few minutes.";
+  const set = (content: string) => ({ element: (element: any) => { element.setInnerContent(content); } }); // Escapes it.
+  return new (globalThis as any).HTMLRewriter()
+    .on("title", set(`${title} | Kivero Storage`)).on("#error-status", set(String(status)))
+    .on("#error-title", set(title)).on("#error-text", set(text))
+    .on("#error-contact", { element(link: any) {
+      link.setAttribute("data-message", text);
+      link.setAttribute("data-status", String(status));
+      if (problem.code) link.setAttribute("data-code", problem.code);
+      // Finds this request in Cloudflare's logs.
+      const ray = request.headers.get("CF-Ray");
+      if (ray) link.setAttribute("data-reference", ray);
+    } })
+    .transform(new Response(page.body, { status, headers }));
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
-    return protect(await respond(request, env, ctx), new URL(request.url));
+    const url = new URL(request.url);
+    const response = await respond(request, env, ctx).catch((error) => {
+      console.error(`${request.method} ${url.pathname} failed:`, error);
+      return fail(500, "Something went wrong. Please try again in a few minutes.", { code: "failed" });
+    });
+    return protect(await withErrorPage(response, request, env).catch(() => new Response(
+      "Something went wrong. Please try again in a few minutes, or write to director.camera.d@gmail.com.", { status: 500 })), url);
   },
 };
 
@@ -226,16 +270,13 @@ async function respond(request: Request, env: Env, ctx: Context): Promise<Respon
   const url = new URL(request.url);
   const route = url.pathname.replace(/\/+$/, "") || "/";
 
-  if (route === "/api/interest") return submitInterest(request, env);
-
-  // Passwords, files and session cookies must never travel unencrypted.
-  const isAuth = url.pathname.startsWith("/api/auth/");
-  const isPrivate = route === "/account" || route === "/files" || route.startsWith("/files/");
-  if ((isAuth || isPrivate || isStorageRoute(url.pathname)) && url.protocol === "http:" && !isLocal(url)) {
+  // Nothing travels unencrypted. Every page shows who is logged in, so this isn't only for private ones.
+  if (url.protocol === "http:" && !isLocal(url)) {
     url.protocol = "https:";
     return Response.redirect(url.href, 308);
   }
-  if (isAuth) return handleAuth(request, env);
+  if (route === "/api/interest") return submitInterest(request, env);
+  if (url.pathname.startsWith("/api/auth/")) return handleAuth(request, env);
   if (isStorageRoute(url.pathname)) return handleStorage(request, env, ctx, url);
   if (route === "/api/auth-methods") return reply(200, authMethods(env, url));
 

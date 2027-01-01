@@ -1,4 +1,5 @@
 /* Applies the saved theme. Loaded in <head> without defer so the page never flashes the wrong colors. */
+const SESSION_KEY = "kivero-logged-in"; // Used by header.js. Only says that someone was logged in, never who.
 const THEMES = ["light", "dark", "system"];
 const DEFAULT_THEME = "dark";
 const THEME_KEY = "kivero-theme";
@@ -38,6 +39,8 @@ const saveTheme = (choice) => {
 let savedTheme = null;
 try {
   savedTheme = localStorage.getItem(THEME_KEY);
+  // A first guess, which header.js checks with the server.
+  document.documentElement.toggleAttribute("data-logged-in", localStorage.getItem(SESSION_KEY) !== null);
 } catch {
   // Storage is blocked: use the default.
 }

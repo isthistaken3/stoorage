@@ -90,8 +90,9 @@ export const api = async (method, path, body) => {
       signal: AbortSignal.timeout(60000),
     });
     result = await response.json();
-  } catch {
-    throw Object.assign(new Error("We couldn't reach Kivero Storage. Please check your connection and try again."), { status: 0 });
+  } catch (error) {
+    throw Object.assign(new Error("Storage couldn't be reached. Please check your connection and try again."),
+      { status: 0, detail: `${error.name}: ${error.message}${response ? ` (status ${response.status})` : ""}` });
   }
   if (response.ok) return result;
   if (response.status === 401) onSignedOut();

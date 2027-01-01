@@ -13,7 +13,7 @@ a Google account or an email address never deletes files.
 | The email address | Passkey, password, Google or Microsoft |
 | Everything | Only you can help. See below |
 
-Password codes and resets need email sending to be set up (see `todo.txt`). Until then, someone who
+Password codes and resets need email sending to be set up (see `email-setup.md`). Until then, someone who
 signs in only with Google and loses that Google account can't get back in by themselves. That's why
 the account page tells people with one way to sign in to add another.
 

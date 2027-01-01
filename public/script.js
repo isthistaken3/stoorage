@@ -14,15 +14,16 @@ document.querySelector(".nav-links").addEventListener("click", (event) => {
 
 document.querySelector("[data-year]").textContent = new Date().getFullYear();
 
+// A link to one answer on the support page opens it.
+const linkedAnswer = location.hash && document.getElementById(location.hash.slice(1));
+if (linkedAnswer instanceof HTMLDetailsElement) linkedAnswer.open = true;
+
 // Theme picker. theme.js applies and stores the choice; this runs the menu.
 const themePicker = document.querySelector(".theme-picker");
 const themeToggle = themePicker.querySelector(".theme-toggle");
 const themeMenu = themePicker.querySelector(".theme-menu");
 
-const setThemeMenuOpen = (open) => {
-  themeToggle.setAttribute("aria-expanded", String(open));
-  themeMenu.hidden = !open;
-};
+const closeThemeMenu = setUpMenu(themeToggle, themeMenu); // In header.js.
 
 const showThemeChoice = () => {
   const { themeChoice } = document.documentElement.dataset;
@@ -35,24 +36,11 @@ const showThemeChoice = () => {
 showThemeChoice();
 document.addEventListener("themechange", showThemeChoice);
 
-themeToggle.addEventListener("click", () => setThemeMenuOpen(themeMenu.hidden));
-
 themeMenu.addEventListener("click", (event) => {
   const option = event.target.closest("[data-theme-option]");
   if (!option) return;
   saveTheme(option.dataset.themeOption);
-  setThemeMenuOpen(false);
-  themeToggle.focus();
-});
-
-document.addEventListener("click", (event) => {
-  if (!themePicker.contains(event.target)) setThemeMenuOpen(false);
-});
-
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || themeMenu.hidden) return;
-  setThemeMenuOpen(false);
-  themeToggle.focus();
+  closeThemeMenu();
 });
 
 // Close the "Jump to" menu after choosing a section, clicking elsewhere, or pressing Escape.

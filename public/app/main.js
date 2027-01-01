@@ -4,6 +4,8 @@ import { getLayout, leaveItems, openPlace, reloadItems, setLayout, setUpItems, s
 import { listenForFiles, setUpUploads, showUnfinished } from "./uploads.js";
 
 const box = $("view");
+/** For contactLink, which is in contact.js. */
+const problemOf = ({ message, code, status, detail }) => ({ message, code, status, detail });
 let user = null;
 let usage = null;
 let page = ""; // The page on screen, such as "home".
@@ -28,9 +30,9 @@ const showUsage = () => {
   $("service-full").hidden = !(usage.configured && usage.serviceFull);
   $("not-ready").hidden = usage.configured && !usage.checking;
   $("not-ready-text").textContent = usage.configured
-    ? "Kivero Storage is checking how much space is left. Uploads will work in a minute."
-    : "Uploads and downloads aren't open yet, because file storage is still being set up. Everything else works.";
-  // The banner above already says when all of Kivero Storage is full.
+    ? "Storage is checking how much space is left. Uploads will work in a minute."
+    : "Uploads and downloads are temporarily unavailable. Everything else still works.";
+  // The banner above already says when all of Storage is full.
   const notices = usage.notices.filter((notice) => notice.type !== "storage_full")
     .map((notice) => el("p", {}, el("strong", { textContent: notice.title }), notice.body ? ` ${notice.body}` : ""));
   const read = iconButton("Mark as read", "close");
@@ -56,8 +58,8 @@ const refreshUsageSoon = (seconds = 3) => { clearTimeout(usageTimer); usageTimer
 // ---------------------------------------------------------------- Uploading and adding
 
 const choose = (input) => () => {
-  if (!usage.configured) toast("Uploads aren't open yet, because file storage is still being set up.", { tone: "info" });
-  else if (usage.serviceFull) toast("New uploads are paused, because Kivero Storage as a whole has run out of room.", { tone: "error" });
+  if (!usage.configured) toast("Uploads are temporarily unavailable. Please try again later.", { tone: "info" });
+  else if (usage.serviceFull) toast("New uploads are paused, because Storage as a whole has run out of room.", { tone: "error" });
   else $(input).click();
 };
 const newFolder = async () => {
@@ -85,11 +87,10 @@ const drawHome = async () => {
   const shortcut = (label, name, run) => { const node = button(label, name, { className: "shortcut" }); node.addEventListener("click", run); return node; };
   const section = (title, list, href) => el("section", { className: "home-section" },
     el("div", { className: "section-head" }, el("h2", { textContent: title }), href && el("a", { className: "link-button", href, textContent: "See all" })), list);
-  const first = user.name?.trim().split(/\s+/)[0];
   const storage = el("section", { className: "panel", ariaLabel: "Your storage", dataset: { storage: "" } }, ...storageFacts());
   const used = (file) => file.downloads + file.previews;
   box.replaceChildren(
-    el("div", { className: "view-head" }, el("h1", { textContent: first ? `Welcome back, ${first}` : "Welcome back" })),
+    el("div", { className: "view-head" }, el("h1", { textContent: "Home" })),
     el("div", { className: "home-top" }, storage, el("section", { className: "shortcuts", ariaLabel: "Shortcuts" },
       shortcut("Upload files", "upload", choose("pick-files")), shortcut("Upload a folder", "folder-up", choose("pick-folder")),
       shortcut("New folder", "folder-plus", () => attempt(newFolder)), shortcut("Browse My Files", "folder", () => navigate("/files")))),
@@ -106,9 +107,9 @@ const drawHome = async () => {
 // ---------------------------------------------------------------- Shared
 
 const drawShared = () => box.replaceChildren(el("div", { className: "view-head" }, el("h1", { textContent: "Shared" })),
-  el("div", { className: "empty" }, icon("people"), el("h2", { textContent: "Sharing isn't available yet" }),
-    el("p", { textContent: "We plan to let you share files with a link. For now, only you can see your files." }),
-    el("div", { className: "empty-actions" }, el("a", { className: "button button-plain", href: "/files/feedback", textContent: "Tell us what you'd want from it" }))));
+  el("div", { className: "empty" }, icon("people"), el("h2", { textContent: "Sharing isn't available" }),
+    el("p", { textContent: "Your files can only be opened from your own account." }),
+    el("div", { className: "empty-actions" }, el("a", { className: "button button-plain", href: "/files/feedback", textContent: "Send a suggestion" }))));
 
 // ---------------------------------------------------------------- Settings
 
@@ -130,11 +131,11 @@ const choices = (name, options, current, pick) => el("div", { className: "choice
 const setting = (title, text, ...children) => el("section", { className: "setting" }, el("div", {}, el("h2", { textContent: title }), text && el("p", { className: "small", textContent: text })), el("div", {}, ...children));
 
 const drawSettings = () => {
-  const signOut = button("Sign out", null);
+  const signOut = button("Log out", null);
   signOut.addEventListener("click", () => attempt(async () => { await api("POST", "auth/sign-out", {}); location.assign("/account"); }));
   box.replaceChildren(el("div", { className: "view-head" }, el("h1", { textContent: "Settings" })), el("div", { className: "settings" },
     setting("Account", "", el("div", { className: "profile" }, avatar(el("span", { className: "avatar is-large" })), el("div", {}, el("strong", { textContent: user.name }), el("span", { textContent: user.email }))),
-      el("div", { className: "setting-buttons" }, el("a", { className: "button button-plain", href: "/account", textContent: "Sign-in and security" }), signOut)),
+      el("div", { className: "setting-buttons" }, el("a", { className: "button button-plain", href: "/account", textContent: "Login and security" }), signOut)),
     setting("Storage", "", el("div", { dataset: { storage: "" } }, ...storageFacts())),
     setting("Theme", "Saved in this browser.", choices("Theme", [["dark", "Dark"], ["light", "Light"], ["system", "Same as my device"]], document.documentElement.dataset.themeChoice, saveTheme)),
     setting("Show files as", "Saved in this browser. The grid shows small versions of your pictures.", choices("Show files as", [["list", "List"], ["grid", "Grid"]], getLayout(), setLayout)),
@@ -168,7 +169,7 @@ const drawAdmin = async (inside) => {
   const limits = el("form", { className: "admin-limits" }, numberField("warning", "Warning (GB)", totals.warning_bytes), numberField("urgent", "Urgent (GB)", totals.urgent_bytes),
     numberField("limit", "Stop uploads (GB)", totals.limit_bytes), el("button", { type: "submit", className: "button button-plain", textContent: "Save" }));
   inside.replaceChildren(
-    el("h3", { textContent: "All of Kivero Storage" }),
+    el("h3", { textContent: "All of Storage" }),
     el("p", { textContent: `${formatBytes(total)} of ${formatBytes(totals.limit_bytes)} used: files ${formatBytes(totals.used_bytes)}, uploads in progress ${formatBytes(totals.reserved_bytes)}, backups and anything unexplained ${formatBytes(totals.unaccounted_bytes)}.` }),
     el("p", { className: "small", textContent: `Last check: ${totals.checked_at ? formatExact(totals.checked_at) : "not yet"}${check ? ` (${check.missingFiles} missing, ${check.unknownFiles} unexplained)` : ""}. Last backup: ${totals.backed_up_at ? formatExact(totals.backed_up_at) : "not yet"}.` }),
     el("div", { className: "setting-buttons" }, checkNow, totals.backed_up_at && el("a", { className: "button button-plain", href: "/api/admin/backup", download: "", textContent: "Download the latest backup" })),
@@ -208,7 +209,7 @@ const drawFeedback = async () => {
   };
   const form = el("form", { className: "feedback-form" },
     el("div", { className: "field" }, el("span", { className: "field-label", textContent: "What is it about?" }), choices("type", TYPES, "bug", sync)),
-    el("div", { className: "field" }, el("span", { className: "field-label" }, "How happy are you with Kivero Storage?", ratingOptional), stars, el("p", { className: "small", textContent: "1 is very unhappy and 5 is very happy." })),
+    el("div", { className: "field" }, el("span", { className: "field-label" }, "How happy are you with Storage?", ratingOptional), stars, el("p", { className: "small", textContent: "1 is very unhappy and 5 is very happy." })),
     el("label", { className: "field" }, label, message),
     el("button", { type: "submit", className: "button button-primary", textContent: "Send" }));
   label.append(optional);
@@ -225,8 +226,8 @@ const drawFeedback = async () => {
     }).finally(() => { send.disabled = false; });
   });
   box.replaceChildren(el("div", { className: "view-head" }, el("h1", { textContent: "Feedback" })),
-    el("p", { className: "view-note", textContent: "It's saved with your account, so we know who to thank or ask. It doesn't include any of your files." }), form,
-    el("h2", { className: "sub-head", textContent: "What you've sent" }), feedbackList(feedback, "Nothing yet."));
+    el("p", { className: "view-note", textContent: "Report a problem or suggest an improvement. Feedback is saved with your account and doesn't include any of your files." }), form,
+    el("h2", { className: "sub-head", textContent: "What you've sent" }), feedbackList(feedback, "Nothing so far."));
 };
 
 // ---------------------------------------------------------------- Moving between pages
@@ -278,7 +279,7 @@ const show = async () => {
     leaveItems();
     const again = button("Try again", "restore");
     again.addEventListener("click", show);
-    box.replaceChildren(el("div", { className: "empty" }, icon("alert"), el("h2", { textContent: "This page couldn't be loaded" }), el("p", { textContent: error.message }), el("div", { className: "empty-actions" }, again)));
+    box.replaceChildren(el("div", { className: "empty" }, icon("alert"), el("h2", { textContent: "This page couldn't be loaded" }), el("p", { textContent: error.message }), el("div", { className: "empty-actions" }, again, contactLink("Files couldn't be loaded", problemOf(error), "button button-plain"))));
   }
 };
 
@@ -336,15 +337,20 @@ $("new").addEventListener("click", () => openMenu([
 
 const showSignedOut = () => {
   user = null;
+  accountNav.show(null); // In header.js.
   leaveItems();
   turn++;
   document.body.classList.add("is-signed-out");
-  document.title = "Sign in | Kivero Storage";
-  box.replaceChildren(el("div", { className: "empty" }, el("img", { src: "/favicon.svg", alt: "", width: 44, height: 44 }), el("h1", { textContent: "Sign in to see your files" }),
-    el("p", { textContent: "You've been signed out, or haven't signed in yet." }), el("div", { className: "empty-actions" }, el("a", { className: "button button-primary", href: "/account", textContent: "Sign in" }))));
+  document.title = "Log in | Kivero Storage";
+  box.replaceChildren(el("div", { className: "empty" }, el("img", { src: "/favicon.svg", alt: "", width: 44, height: 44 }), el("h1", { textContent: "Log in to see your files" }),
+    el("p", { textContent: "You've been logged out, or haven't logged in on this device." }), el("div", { className: "empty-actions" }, el("a", { className: "button button-primary", href: "/account", textContent: "Log in" }), el("a", { className: "button button-plain", href: "/", textContent: "Go to the homepage" })),
+    el("p", { className: "small" }, "Can't log in? ", contactLink("Can't log in"))));
 };
 
 whenSignedOut(showSignedOut);
+// Logged out from the menu at the top, or logged in or out in another tab.
+document.addEventListener("loggedout", () => { if (user) showSignedOut(); });
+document.addEventListener("loggedin", () => { if (!user) location.reload(); });
 setUpItems({ reload, navigate, newFolder, upload: choose("pick-files"), spaceChanged: () => { refreshUsageSoon(); } });
 setUpUploads({ serviceFull: () => usage?.serviceFull, finished: refreshListSoon, changed: () => refreshUsageSoon(1) });
 
@@ -353,6 +359,7 @@ const start = async () => {
   const session = await api("GET", "auth/get-session");
   if (!session?.user) return showSignedOut();
   ({ user } = session);
+  accountNav.show(user);
   $("side-name").textContent = user.name;
   $("side-email").textContent = user.email;
   avatar($("side-avatar"));
@@ -369,6 +376,6 @@ const begin = () => start().catch((error) => {
   if (error.status === 401) return;
   const again = button("Try again", "restore");
   again.addEventListener("click", begin);
-  box.replaceChildren(el("div", { className: "empty" }, icon("alert"), el("h2", { textContent: "Your files couldn't be loaded" }), el("p", { textContent: error.message }), el("div", { className: "empty-actions" }, again)));
+  box.replaceChildren(el("div", { className: "empty" }, icon("alert"), el("h2", { textContent: "Your files couldn't be loaded" }), el("p", { textContent: error.message }), el("div", { className: "empty-actions" }, again, contactLink("Files couldn't be loaded", problemOf(error), "button button-plain"))));
 });
 begin();

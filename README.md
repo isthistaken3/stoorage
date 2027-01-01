@@ -4,7 +4,7 @@ Kivero is a technology brand that develops several independent products. This re
 
 | Product | Status | Address |
 |---|---|---|
-| **Kivero Storage** (Storage for short) | In development | `storage.kivero.workers.dev` |
+| **Kivero Storage** (Storage for short) | Available | `storage.kivero.workers.dev` |
 
 Kivero Storage is a cloud storage service, and the first Kivero product. There are no others yet.
 
@@ -18,12 +18,15 @@ Everything in the top folder is Kivero Storage:
 | Path | What it is |
 |---|---|
 | `wrangler.jsonc` | Settings for the `storage` Worker: its database, background objects, rate limits and public files |
-| `index.ts` | The Worker's entry point: page addresses, the early-access form, and routing to everything below |
+| `index.ts` | The Worker's entry point: page addresses, and routing to everything below |
 | `auth-server.ts`, `auth.ts` | Accounts and sign-in, using Better Auth inside a Durable Object |
 | `storage.ts`, `b2.ts` | The file API, and the connection to Backblaze B2 |
 | `storage-jobs.ts` | Background cleanup, daily checks and backups, in a second Durable Object |
 | `migrations/` | The D1 database's tables and rules. Never edit one that has been applied; add a new one |
-| `public/` | The website. Everything in it is published, and nothing outside it is |
+| `public/` | The website. Everything in it is published except what `.assetsignore` lists, and nothing outside it is |
+| `public/contact.js`, `contact.html`, `contact-page.js` | The "Contact via email" links, and the page they open |
+| `public/error.html` | The page for unknown addresses and other errors |
+| `public/header.js` | The "Log in" link and the greeting at the top of every page |
 | `server.py` | A quick local preview of the pages, without accounts or files |
 
 The D1 database is still named `stoorage`, the project's original name. Cloudflare can't rename a database, so this is
@@ -81,6 +84,7 @@ together unchanged. Its **Root directory** in Cloudflare has to change at the sa
 
 - [Checklist before launch](launch-checklist.md)
 - [Backblaze setup](backblaze-setup.md)
+- [Email setup](email-setup.md)
 - [Google sign-in setup](google-setup.md) and [Microsoft sign-in setup](microsoft-setup.md)
 - [Recovering an account](account-recovery.md)
 - [Recovering files and data](storage-recovery.md)

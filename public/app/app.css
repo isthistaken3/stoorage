@@ -419,6 +419,14 @@ a.icon-button:hover,
   outline-offset: 0;
 }
 
+.app-body .account-menu :is(a, button) {
+  width: 100%;
+}
+
+.app-body .inline-link {
+  color: var(--rust);
+}
+
 .app-banners {
   display: grid;
 }
@@ -474,8 +482,12 @@ a.icon-button:hover,
   display: block;
 }
 
-.is-signed-out :is(.app-side, .app-top, .app-banners, .app-shade) {
+.is-signed-out :is(.app-side, .app-top > :not(.account-nav), .app-banners, .app-shade) {
   display: none;
+}
+
+.is-signed-out .app-top {
+  justify-content: flex-end;
 }
 
 .is-signed-out .app-view {

@@ -349,7 +349,7 @@ const addRow = (upload) => {
 export const addFiles = async (items, target) => {
   if (!items.length) return;
   if (hooks.serviceFull()) {
-    toast("New uploads are paused, because Kivero Storage as a whole has run out of room.", { tone: "error" });
+    toast("New uploads are paused, because Storage as a whole has run out of room.", { tone: "error" });
     return;
   }
   const batch = { unfinished: (await api("GET", "uploads")).uploads };

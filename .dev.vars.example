@@ -14,3 +14,9 @@ B2_BUCKET="XXXXXXXX"
 B2_KEY_ID="XXXXXXXX"
 # The application key's applicationKey, which Backblaze shows only once
 B2_APPLICATION_KEY="XXXXXXXX"
+
+# Optional: send real emails from your own computer with Mailjet. See email-setup.md. Without these, codes
+# are shown in the terminal instead. To use them, remove the # from all three and fill them in.
+# MAILJET_API_KEY=""
+# MAILJET_SECRET_KEY=""
+# EMAIL_FROM=""

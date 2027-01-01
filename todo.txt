@@ -4,6 +4,7 @@ Last updated: January 1, 2027
 GUIDES (each one lists the steps for you to do)
   Checklist before launch:   https://github.com/isthistaken3/Kivero/blob/main/launch-checklist.md
   Backblaze setup:           https://github.com/isthistaken3/Kivero/blob/main/backblaze-setup.md
+  Email setup (Mailjet):     https://github.com/isthistaken3/Kivero/blob/main/email-setup.md
   Microsoft sign-in setup:   https://github.com/isthistaken3/Kivero/blob/main/microsoft-setup.md
   Google sign-in setup:      https://github.com/isthistaken3/Kivero/blob/main/google-setup.md
   Recovering an account:     https://github.com/isthistaken3/Kivero/blob/main/account-recovery.md
@@ -32,20 +33,10 @@ NOW
     If something goes wrong, see https://github.com/isthistaken3/Kivero/blob/main/microsoft-setup.md
 [ ] Look around the new file pages at https://storage.kivero.workers.dev/files/home
 
-WAITING ON BREVO (it isn't verifying accounts right now)
+EMAIL (the code is finished and uses Mailjet: free, 200 emails a day, no card)
 [ ] Turn on email sign-up, passwords and password resets. Until then, they all stay off.
-    1. Try again at https://www.brevo.com (free plan, 300 emails a day).
-    2. Add a sender email address in Brevo and confirm it.
-    3. Create an API key in Brevo.
-    4. In Cloudflare, open the Worker named "storage" > Settings > Variables and Secrets.
-       Add both with the type Secret:
-         BREVO_API_KEY = the API key
-         EMAIL_FROM    = the sender address you confirmed
-    5. Create an account at https://storage.kivero.workers.dev/account and check that the
-       code arrives. Look in spam too.
-    6. Test "Forgot your password?" and "Change your password" as well.
-    If Brevo still won't verify you, try https://www.mailjet.com instead (free, 200 emails a day,
-    works with a single confirmed address). The code would need a small change, so ask for it.
+    Follow https://github.com/isthistaken3/Kivero/blob/main/email-setup.md
+    It adds three secrets to "storage": MAILJET_API_KEY, MAILJET_SECRET_KEY and EMAIL_FROM.
 
 EVERY WEEK, ONCE FILE STORAGE IS ON
 [ ] Download the latest database backup from the Administrator section of the Settings page. Keep it somewhere private.
@@ -54,8 +45,6 @@ EVERY WEEK, ONCE FILE STORAGE IS ON
 BEFORE TELLING PEOPLE ABOUT ACCOUNTS
 [ ] Work through https://github.com/isthistaken3/Kivero/blob/main/launch-checklist.md
 [ ] Decide how many people to let in. If everyone fills their 2 GB, there's only room for 4 people in 9.5 GB.
-[ ] Add a "Sign in" link to the site's menu. Nothing links to /account or /files yet.
-[ ] Update the home and support pages, which still say accounts aren't open.
 [ ] Write a privacy policy. Google asks for one before it shows your app's name.
 [ ] Ask a friend to sign in with Google, to be sure it works for other people.
 
@@ -67,18 +56,22 @@ LATER
 [ ] Get your own domain. Then add the new Google and Microsoft callback addresses, and tell people to add
     their passkeys again, because passkeys only work on the address where they were made.
 [ ] Raise early testers' storage to 5 GB. New accounts start with 2 GB.
-[ ] Remove the home IP address from server.py. The GitHub repository is public.
+[ ] The home IP address is gone from server.py, but it's still in the repository's history, which is public.
+[ ] Choose a license. Without one, the site says the code is public, not that it's open source.
+[ ] Delete public/interest.html, public/interest.js and the /api/interest code. The page isn't published any more.
 
 Renew Microsoft signin at 12/30/2028 at https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/Credentials/appId/7415f20f-25d9-42ea-a4d9-e39570532dfb/isMSAApp~/false
 
 DONE
+[x] January 1, 2027: Opened the site to the public: a login link and greeting on every page, and new home, support
+    and donation pages. The early-access page now leads to the account page.
 [x] January 1, 2027: Checked for the old Worker named "stoorage". It no longer exists.
 [x] December 31, 2026: Created the account and storage tables in the live database.
 [x] December 31, 2026: Built sign-in with passkeys, email codes and password resets.
 [x] December 31, 2026: Built Google sign-in. It's turned on, the app is published, and a real sign-in worked.
 [x] December 31, 2026: Built Microsoft sign-in for personal accounts. It's turned on.
 [x] December 31, 2026: Built password confirmation, changing passwords, stronger limits on guessing,
-    and account-recovery.md. Waiting for Brevo.
+    and account-recovery.md. Waiting for the email secrets.
 [x] December 31, 2026: Built file storage with Backblaze B2: uploads, folders, recycle bin, older versions,
     the 2 GB allowance, the 9.5 GB limit, daily checks and backups. Waiting for the B2 secrets.
 [x] December 31, 2026: Built the new file pages: Home, My Files, Recent, Starred, Recycle Bin, Settings and Feedback.

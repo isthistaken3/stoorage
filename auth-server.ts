@@ -29,7 +29,10 @@ interface Result<T> {
 /** Everything except DB is optional, and is added as a Secret in the Cloudflare dashboard. */
 export interface AuthEnv {
   DB: Database;
-  BREVO_API_KEY?: string;
+  /** Mailjet, which sends the emails. See email-setup.md. */
+  MAILJET_API_KEY?: string;
+  MAILJET_SECRET_KEY?: string;
+  /** The sender address. Mailjet must have confirmed it. */
   EMAIL_FROM?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -39,9 +42,11 @@ export interface AuthEnv {
 
 export const isLocal = (url: URL): boolean => url.hostname === "localhost" || url.hostname === "127.0.0.1";
 
+const isEmailReady = (env: AuthEnv): boolean => Boolean(env.MAILJET_API_KEY && env.MAILJET_SECRET_KEY && env.EMAIL_FROM);
+
 /** Which ways of signing in are set up. Passkeys always work, for accounts that have one. */
 export const authMethods = (env: AuthEnv, url: URL) => ({
-  email: isLocal(url) || Boolean(env.BREVO_API_KEY && env.EMAIL_FROM),
+  email: isLocal(url) || isEmailReady(env),
   google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
   microsoft: Boolean(env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET),
 });
@@ -49,7 +54,7 @@ export const authMethods = (env: AuthEnv, url: URL) => ({
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const MAX_EMAILS_PER_HOUR = 5; // For each email address, so nobody's inbox can be flooded.
-const MAX_EMAILS_PER_DAY = 280; // Brevo's free plan stops at 300.
+const MAX_EMAILS_PER_DAY = 190; // Mailjet's free plan stops at 200.
 const MAX_PASSWORDS = 10; // Wrong passwords for one account in 15 minutes, from any number of places.
 /** Email requests all take at least this long, so their speed doesn't reveal who has an account. */
 const EMAIL_REPLY_TIME = 1_200;
@@ -63,7 +68,7 @@ const EMAILS: Record<EmailType, { subject: string; text(code?: string): string }
   "existing-account": {
     subject: "You already have a Kivero Storage account",
     text: () => "Someone tried to create a Kivero Storage account with this email address, but it already has one.\n\n" +
-      "If it was you, sign in the way you did before, or choose \"Forgot your password?\". If it wasn't, you can ignore this email.\n",
+      "If it was you, log in the way you did before, or choose \"Forgot your password?\". If it wasn't, you can ignore this email.\n",
   },
 };
 
@@ -150,7 +155,7 @@ export class AuthServer extends DurableObject<AuthEnv> {
       const { sql } = (this.ctx as any).storage;
       sql.exec("DELETE FROM codes_sent WHERE sent_at < ?", Date.now() - 24 * HOUR);
       if (sql.exec("SELECT count(*) AS n FROM codes_sent").one().n >= MAX_EMAILS_PER_DAY) {
-        return { status: "SERVICE_UNAVAILABLE", message: "We've sent all the emails we can today. Please try again tomorrow." };
+        return { status: "SERVICE_UNAVAILABLE", message: "No more emails can be sent today. Please try again tomorrow." };
       }
       return this.count(`email:${email}`, MAX_EMAILS_PER_HOUR, HOUR) ? null
         : { status: "TOO_MANY_REQUESTS", message: "Too many requests for that email address. Please try again in an hour." };
@@ -169,30 +174,40 @@ export class AuthServer extends DurableObject<AuthEnv> {
 
     (this.ctx as any).storage.sql.exec("INSERT INTO codes_sent (email, sent_at) VALUES (?, ?)", email, Date.now());
 
-    if (!this.env.BREVO_API_KEY || !this.env.EMAIL_FROM) {
+    if (!isEmailReady(this.env)) {
       // Only on your own computer, with "npx wrangler dev": show the code instead of emailing it.
       if (local) console.log(`[local] ${type} code for ${email}: ${code ?? "(no code)"}`);
-      else fail(503, "Email isn't set up yet.");
+      else fail(503, "Email isn't available right now.");
       return;
     }
 
     const { subject, text } = EMAILS[type];
     try {
-      const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      const response = await fetch("https://api.mailjet.com/v3.1/send", {
         method: "POST",
-        headers: { "api-key": this.env.BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          Authorization: `Basic ${btoa(`${this.env.MAILJET_API_KEY}:${this.env.MAILJET_SECRET_KEY}`)}`,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
-          sender: { name: "Kivero Storage", email: this.env.EMAIL_FROM },
-          to: [{ email }],
-          subject,
-          textContent: text(code),
+          Messages: [{
+            From: { Name: "Kivero Storage", Email: this.env.EMAIL_FROM },
+            To: [{ Email: email }],
+            Subject: subject,
+            TextPart: text(code),
+            TrackOpens: "disabled",
+            TrackClicks: "disabled",
+          }],
         }),
         signal: AbortSignal.timeout(10_000),
       });
-      if (!response.ok) throw new Error(`Brevo replied ${response.status}: ${(await response.text()).slice(0, 300)}`);
+      // Mailjet also reports on each message separately, so a good status code alone isn't enough.
+      const reply = await response.text();
+      const sent = response.ok && JSON.parse(reply).Messages?.[0]?.Status === "success";
+      if (!sent) throw new Error(`Mailjet replied ${response.status}: ${reply.slice(0, 500)}`);
     } catch (error) {
       console.error("Sending an email failed:", error);
-      fail(503, "We couldn't send the email. Please try again in a few minutes.");
+      fail(503, "The email couldn't be sent. Please try again in a few minutes.");
     }
   }
 }

@@ -31,7 +31,7 @@ Use files you don't mind losing.
 
 - [ ] Sign in with Microsoft once, and ask a friend to sign in with Google.
 - [ ] Add a passkey to your own administrator account as a second way in.
-- [ ] Once email works, test sign-up, "Forgot your password?" and changing your password. Codes have 8 digits.
+- [ ] Turn on email (`email-setup.md`), then test sign-up, "Forgot your password?" and changing your password. Codes have 8 digits.
       Until then, someone who only uses Google or Microsoft and loses that account needs your help.
 
 ## 4. Before the public
@@ -39,7 +39,7 @@ Use files you don't mind losing.
 - [ ] Decide how many people to let in. Four full accounts fill the 9.5 GB.
 - [ ] Tell people that Kivero Storage keeps one copy of each file, so it shouldn't be their only copy.
 - [ ] Write a privacy policy.
-- [ ] Remove the home IP address from `server.py`. The repository is public.
+- [x] Remove the home IP address from `server.py`. The repository is public, and its history still has the address.
 
 ## Every week
 
