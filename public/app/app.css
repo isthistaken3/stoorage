@@ -261,6 +261,16 @@ a.icon-button:hover,
   border-top: 1px solid var(--line);
 }
 
+.app-donate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+  white-space: nowrap;
+}
+
 .app-space {
   display: grid;
   gap: 8px;
@@ -1752,8 +1762,14 @@ a.item-open {
     overflow-x: hidden;
   }
 
-  .app-side :is(.app-brand span, .app-nav span, .app-nav small, .app-user-text, .app-space) {
+  .app-side :is(.app-brand span, .app-nav span, .app-nav small, .app-donate span, .app-user-text, .app-space) {
     display: none;
+  }
+
+  .app-donate {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
   }
 
   .app-nav a {

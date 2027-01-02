@@ -58,11 +58,22 @@ test("a free account sees its own plan and storage, and both My Files buttons", 
   assert.match(main, /from \$1\.00 a month for 50 GB, up to 1\.5 TB/);
   assert.match(main, /href="\/billing">Explore Plans/);
   assert.equal(html.match(/class="button button-primary[^"]*" href="\/files">My Files/g)?.length, 2);
-  assert.equal(html.match(/button-primary/g)?.length, 2, "nothing else is orange");
-  // None of the public page is left, and donating is only a link in the footer.
+  assert.equal(html.match(/button-primary/g)?.length, 2, "no other main buttons");
+  // None of the public page is left, and donating is only in the footer.
   assert.doesNotMatch(html, /class="hero|class="jump"|donate-link|href="#/);
   assert.equal(html.match(/href="\/donate"/g)?.length, 1);
   assert.match(html, /<a href="\/donate">Support Kivero<\/a>/);
+});
+
+test("every page has the donate button, and so does everyone's home page", async () => {
+  const button = /<a class="donate[^"]*" href="https:\/\/square\.link\/u\/zPZUVys8"/g;
+  for (const name of readdirSync(PUBLIC).filter((name) => name.endsWith(".html"))) {
+    assert.equal(readFileSync(join(PUBLIC, name), "utf8").match(button)?.length, 1, name);
+  }
+  const { visit, addUser, buy } = open();
+  addUser("Sam"); addUser("Kim");
+  await buy("Kim", 100);
+  for (const user of [null, "Sam", "Kim"]) assert.equal((await visit(user)).html.match(button)?.length, 1, String(user));
 });
 
 test("a subscriber sees the subscription, and isn't sold one", async () => {

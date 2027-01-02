@@ -1414,6 +1414,11 @@ h1 span,
   font-size: 13px;
 }
 
+.site-footer .donate {
+  flex: none;
+  white-space: nowrap;
+}
+
 .footer-links a:hover {
   color: var(--ink);
   text-decoration: underline;
