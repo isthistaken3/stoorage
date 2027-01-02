@@ -227,7 +227,7 @@ const subscribe = async () => {
     if (upgrade && !confirm(`Change to ${formatGb(size)} for ${priceOf(size)} a month?\n\nYou'll be charged ${priceOf(size)} now. Your current plan stops renewing, and the days left on it aren't refunded.`)) return;
     const { user } = await (await fetch("/api/auth/get-session")).json();
     const result = await card.tokenize({
-      amount: (priceCents / 100).toFixed(2), currencyCode: "USD", intent: "STORE", customerInitiated: true, sellerKeyedIn: false,
+      intent: "STORE", customerInitiated: true, sellerKeyedIn: false,
       billingContact: { givenName: user.name, email: user.email },
     });
     if (result.status !== "OK") throw new Error(result.errors?.[0]?.message || "Please check the card details.");
