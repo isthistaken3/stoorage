@@ -1,6 +1,7 @@
 /** Kivero Storage Cloudflare Worker: clean URL routing, matching server.py, sign-in, files and subscriptions. */
 import { authMethods, isLocal, type AuthEnv } from "./auth-server";
 import { handleBilling, isBillingRoute } from "./billing";
+import { showHome } from "./home";
 import { squareEnvironment } from "./square";
 import { handleStorage, isStorageRoute, jobs, readBody, type StorageEnv } from "./storage";
 
@@ -16,10 +17,8 @@ interface Env extends AuthEnv, Omit<StorageEnv, "AUTH"> {
   INTEREST_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
-/** Clean URL -> HTML file. */
+/** Clean URL -> HTML file. "/" is handled by handleHome. */
 const PAGES = new Map([
-  ["/", "/index.html"],
-  ["/home", "/index.html"],
   ["/support", "/support.html"],
   ["/donate", "/donate.html"],
   ["/privacy", "/privacy.html"],
@@ -36,6 +35,7 @@ for (const view of ["home", "recent", "starred", "shared", "trash", "search", "s
 
 /** Old URL -> its new address. */
 const REDIRECTS = new Map([
+  ["/home", "/"],
   ["/index.html", "/"],
   ["/support.html", "/support"],
   ["/donate.html", "/donate"],
@@ -180,11 +180,33 @@ async function submitInterest(request: Request, env: Env): Promise<Response> {
   }
 }
 
+const hasSessionCookie = (request: Request): boolean => Boolean(request.headers.get("Cookie")?.includes("better-auth.session_token="));
+
+/**
+ * "/": the page in index.html for visitors, and their own page for people who are logged in (home.ts), always at the
+ * same address. Neither is kept by the browser, or the Back button could show the wrong one after logging in or out.
+ */
+async function handleHome(request: Request, env: Env, url: URL): Promise<Response> {
+  if (hasSessionCookie(request) && (request.method === "GET" || request.method === "HEAD")) {
+    // Asked for without the browser's own headers, which could make the answer an empty "not modified".
+    const readPage = async () => (await env.ASSETS.fetch(new Request(new URL("/index.html", url)))).text();
+    const home = await showHome(request, env, url, readPage).catch((error) => {
+      console.error("Showing someone's home page failed:", error);
+      return null;
+    });
+    if (home) return home;
+  }
+  const page = await env.ASSETS.fetch(new Request(new URL("/index.html", url), request));
+  const response = new Response(page.body, page);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
 /** /api/auth/*: sign-in requests, all handled by AuthServer. */
 async function handleAuth(request: Request, env: Env): Promise<Response> {
   // Every page asks who is logged in. Without a session cookie the answer is nobody, so AuthServer isn't woken up.
   const asksWho = request.method === "GET" && new URL(request.url).pathname === "/api/auth/get-session";
-  if (asksWho && !request.headers.get("Cookie")?.includes("better-auth.session_token=")) {
+  if (asksWho && !hasSessionCookie(request)) {
     return Response.json(null, { headers: { "Cache-Control": "no-store" } });
   }
   try {
@@ -224,9 +246,9 @@ function billingPolicy(env: Env): string {
   const sdk = `https://${sandbox ? "sandbox." : ""}web.squarecdn.com`;
   const pay = `https://pci-connect.${sandbox ? "squareupsandbox" : "squareup"}.com`;
   return [
-    "default-src 'self'", `script-src 'self' ${sdk}`, `style-src 'self' 'unsafe-inline' ${sdk}`, "img-src 'self' data:",
+    "default-src 'self'", `script-src 'self' ${sdk}`, `style-src 'self' 'unsafe-inline' ${sdk}`, `img-src 'self' data: ${sdk}`,
     `connect-src 'self' ${sdk} ${pay} https://o160250.ingest.sentry.io`, `frame-src ${sdk}`,
-    "font-src 'self' https://square-fonts-production-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net",
+    "font-src 'self' https://square-fonts-production-f.squarecdn.com https://cash-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net",
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join("; ");
 }
@@ -315,6 +337,7 @@ async function respond(request: Request, env: Env, ctx: Context): Promise<Respon
     return Response.redirect(target.href, 301);
   }
 
+  if (route === "/") return handleHome(request, env, url);
   const page = PAGES.get(route);
   if (page) return env.ASSETS.fetch(new Request(new URL(page, url), request));
 

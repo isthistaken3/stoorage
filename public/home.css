@@ -1,0 +1,166 @@
+/* The home page of someone who is logged in (home.ts). The public one doesn't load this. */
+.home {
+  display: grid;
+  gap: 18px;
+  padding-block: 64px 96px;
+}
+
+.home-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+
+.home-welcome > div {
+  min-width: 0;
+}
+
+.home h1 {
+  margin-bottom: 8px;
+  font-size: clamp(32px, 4vw, 44px);
+  overflow-wrap: anywhere;
+}
+
+.home-welcome p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.home-welcome .button {
+  min-height: 56px;
+  padding-inline: 34px;
+  font-size: 17px;
+}
+
+.home .content-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.home .content-panel .actions {
+  margin-top: auto;
+  padding-top: 20px;
+}
+
+.home a.button-plain:hover {
+  background: var(--hover);
+}
+
+.home .home-used {
+  margin-bottom: 14px;
+  font-size: 15px;
+}
+
+.home-used strong {
+  margin-right: 4px;
+  color: var(--ink);
+  font-family: "Segoe bold", Arial, sans-serif;
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.home-meter {
+  width: 100%;
+  height: 10px;
+  margin-bottom: 14px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line-strong);
+  --fill: var(--orange);
+}
+
+.home-meter[data-level="near"],
+.home-meter[data-level="full"] {
+  --fill: var(--danger);
+}
+
+.home-meter::-webkit-progress-bar {
+  background: transparent;
+}
+
+.home-meter::-webkit-progress-value {
+  border-radius: 5px;
+  background: var(--fill);
+}
+
+.home-meter::-moz-progress-bar {
+  border-radius: 5px;
+  background: var(--fill);
+}
+
+.home .content-panel .home-note {
+  margin-top: 14px;
+  color: var(--warm-ink);
+}
+
+/* Quiet while there's plenty of room, and easier to notice as it fills up. */
+.home-plans {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 32px;
+  padding: 22px 27px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.home-plans:not([data-level="low"]) {
+  background: var(--warm);
+  border-color: var(--warm-line);
+}
+
+.home-plans h2 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.home-plans p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.home-plans .button {
+  flex: none;
+}
+
+.nav-files {
+  min-height: 40px;
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 650px) {
+  .home {
+    padding-block: 42px 64px;
+  }
+
+  .home-welcome .button {
+    width: 100%;
+  }
+
+  .home-plans {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 22px;
+  }
+}
+
+/* Keeps everything in the navbar on one line. A long name is cut short. */
+@media (max-width: 480px) {
+  .nav-files {
+    padding-inline: 11px;
+  }
+
+  .account-toggle {
+    max-width: calc(100vw - 252px);
+    padding-inline: 8px;
+  }
+}

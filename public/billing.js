@@ -65,7 +65,7 @@ const notesFor = ({ state, storageEndsAt, payUrl, paymentFailedAt }) => {
   const has = storageEndsAt && new Date(storageEndsAt) > new Date();
   if (state === "past_due") {
     return `${payUrl ? "Use the button below to pay." : "Square will email you a link to pay."} ${has
-      ? `You keep your paid storage until ${formatMoment(storageEndsAt)}.` : "Your paid storage has stopped until it's paid."} Your files are safe.`;
+      ? `You keep your paid storage until ${formatMoment(storageEndsAt)}.` : "You get your paid storage once it's paid."} Your files are safe.`;
   }
   if (state === "confirming") return paymentFailedAt ? "The card wasn't accepted." : "This usually takes a few seconds. You can close this page.";
   if (state === "canceled") return `You keep your paid storage until ${formatMoment(storageEndsAt)}. Nothing more will be charged. Your files won't be deleted.`;
@@ -225,7 +225,9 @@ const subscribe = async () => {
     if (gb === null) throw new Error("Please choose a size first.");
     const [size, priceCents, { upgrade }] = [gb, monthlyPriceCents(gb), billing.offer];
     if (upgrade && !confirm(`Change to ${formatGb(size)} for ${priceOf(size)} a month?\n\nYou'll be charged ${priceOf(size)} now. Your current plan stops renewing, and the days left on it aren't refunded.`)) return;
-    const { user } = await (await fetch("/api/auth/get-session")).json();
+    const session = await fetch("/api/auth/get-session").then((response) => response.json()).catch(() => null);
+    if (!session?.user) throw new Error("You've been logged out. You haven't been charged. Please reload the page and log in again.");
+    const { user } = session;
     const result = await card.tokenize({
       intent: "STORE", customerInitiated: true, sellerKeyedIn: false,
       billingContact: { givenName: user.name, email: user.email },
@@ -243,8 +245,18 @@ const subscribe = async () => {
   }
   changing = false;
   draw();
-  showMessage("Thank you. Your subscription has been set up.", "info");
+  showMessage("Your subscription has been started. Waiting for the payment to be confirmed…", "info");
   await waitForPayment();
+  showMessage(...resultOf(billing));
+};
+
+/** Only says thank you for a payment that Square has confirmed. */
+const resultOf = ({ storage, subscription }) => {
+  const { state, paymentFailedAt } = subscription ?? {};
+  if (state === "active") return [`Thank you. Your payment is confirmed, and you now have ${formatBytes(storage.limit)} of storage.`, "info"];
+  if (paymentFailedAt) return ["Your card was declined, so you haven't been charged. Use “Pay with Square” to pay with another card, or cancel the subscription."];
+  if (state === "ended") return ["Square couldn't start the subscription, and you haven't been charged. Please check that your account has a working email address, or contact us."];
+  return ["The payment hasn't been confirmed yet. You don't need to pay again. This page shows it as soon as it is.", "info"];
 };
 
 const run = async (button, label, task) => {
@@ -260,6 +272,7 @@ const run = async (button, label, task) => {
   } finally {
     button.disabled = false;
     button.textContent = text;
+    if (button === byId("pay")) showSize(gb ?? NaN); // Its price may have changed, or it may need to stay off.
   }
 };
 

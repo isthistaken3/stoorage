@@ -167,6 +167,7 @@ button {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-right: auto;
 }
 
 .nav-links a {
@@ -203,8 +204,6 @@ button {
 }
 
 .brand {
-  order: 2;
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1322,7 +1321,7 @@ h1 span,
   font-size: 15px;
 }
 
-/* Floating section menu on the home page */
+/* Floating menu of home page sections, on every page with the navbar */
 .jump {
   position: fixed;
   right: 24px;
@@ -1399,7 +1398,6 @@ h1 span,
 }
 
 .footer-brand {
-  margin-left: 0;
   font-size: 20px;
 }
 
@@ -1504,7 +1502,6 @@ h1 span,
 
   .site-header .brand {
     margin-right: auto;
-    margin-left: 0;
     font-size: 21px;
   }
 }

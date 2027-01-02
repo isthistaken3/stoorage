@@ -65,7 +65,8 @@ fetch("/api/billing/admin/check", { method: "POST", headers: { "Content-Type": "
 | `refunded_but_running`, `disputed_but_running` | Square will charge again. Cancel it there unless that's what you want |
 | `corrected` | Nothing. It was already put right, and is only kept as a record |
 
-A problem closes by itself once Square's answer is fine. Don't change `subscriptions` or `billing_payments` by hand: the next check overwrites it.
+A problem closes by itself once Square's answer is fine. An `unknown_subscription` closes once Square says it has ended, which
+can be up to a day later. The ones that `square-sandbox.mjs` makes aren't reported. Don't change `subscriptions` or `billing_payments` by hand: the next check overwrites it.
 
 ## Copies, and going back
 

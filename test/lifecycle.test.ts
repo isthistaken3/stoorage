@@ -34,7 +34,7 @@ for (const [number, size, cents] of [[2, 50, 100], [3, 100, 157]]) {
 
 test("5. a renewal carries on without a gap, even with no notices at all", async () => {
   const { site, user } = await bought();
-  for (const [time, until] of [["2027-02-01T00:30:00Z", "2027-02-28"], ["2027-03-01T00:30:00Z", "2027-03-31"]]) {
+  for (const [time, until] of [["2027-02-01T00:30:00Z", "2027-03-01"], ["2027-03-01T00:30:00Z", "2027-04-01"]]) {
     site.travel(time);
     assert.equal(await site.upload(user, 50 * GB), "ok");
     await site.check();
@@ -184,4 +184,50 @@ test("after paid storage ends, files over the limit can still be listed and dele
   assert.equal((await site.request("GET", "/api/files", user)).body.files.length, 1);
   assert.equal((await site.request("DELETE", "/api/files/f1", user)).status, 200);
   assert.equal(site.one("SELECT count(*) AS n FROM files").n, 1); // In the recycle bin, and not gone.
+});
+
+// ------------------------------------------------------------------ What the real Sandbox does, found on January 2, 2027
+
+test("the next payment is shown on the day that Square really takes it", async () => {
+  const { site, user, subscription } = await bought();
+  const shown = async () => (await site.request("GET", "/api/billing", user)).body.subscription.nextBillingDate;
+  assert.equal(await shown(), subscription.charged_through_date);
+  site.travel(`${await shown()}T00:30:00Z`);
+  assert.equal(subscription.invoice_ids.length, 2);
+});
+
+test("a first payment that's declined is noticed without any notice from Square, and can still be paid", async () => {
+  const site = start();
+  const user = site.addUser("ann");
+  site.square.declines = true;
+  const { body } = await site.buy(user, 100);
+  assert.equal(body.subscription.state, "past_due");
+  assert.ok(body.subscription.paymentFailedAt && body.subscription.payUrl);
+  assert.equal(site.limit(user), FREE);
+  site.square.declines = false;
+  const invoice = [...site.square.invoices.values()][0];
+  site.square.charge(invoice);
+  await site.deliver(site.notice("invoice.payment_made", "invoice", invoice));
+  assert.equal(site.state(user).state, "active");
+  assert.equal(site.limit(user), 100 * GB);
+});
+
+test("a subscription that Square stops at once gives nothing, costs nothing, and can be tried again", async () => {
+  const site = start();
+  const user = site.addUser("ann");
+  site.square.deactivates = true;
+  const { body } = await site.buy(user, 100);
+  assert.equal(body.subscription.state, "ended");
+  assert.equal(site.limit(user), FREE);
+  assert.equal(site.square.payments.size, 0);
+  site.square.deactivates = false;
+  assert.equal((await site.buy(user, 100)).body.subscription.state, "active");
+});
+
+test("pressing cancel or keep twice at once works", async () => {
+  const { site, user } = await bought();
+  for (const [action, state] of [["cancel", "canceled"], ["keep", "active"]]) {
+    const replies = await Promise.all([1, 2, 3].map(() => site.request("POST", `/api/billing/${action}`, user, {})));
+    assert.deepEqual(replies.map(({ status, body }) => [status, body.subscription?.state]), Array(3).fill([200, state]));
+  }
 });

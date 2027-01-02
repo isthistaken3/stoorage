@@ -12,11 +12,11 @@ PORT = 1111
 ROOT = Path(__file__).resolve().parent / "public"  # Same folder wrangler.jsonc publishes.
 PAGES = ("account", "billing", "contact", "donate", "files", "privacy", "support")
 SECTIONS = ("features", "security", "pricing", "about")  # Now part of the home page.
-ROUTES = {"/": "/index.html", "/home": "/index.html"}
+ROUTES = {"/": "/index.html"}  # Nobody is logged in here, so it's always the public page (see home.ts).
 ROUTES.update({f"/{page}": f"/{page}.html" for page in PAGES})
 APP_VIEWS = ("home", "recent", "starred", "shared", "trash", "search", "settings", "feedback")
 ROUTES.update({f"/files/{view}": "/files.html" for view in APP_VIEWS})
-REDIRECTS = {"/index.html": "/", "/error.html": "/", "/interest": "/account", "/interest.html": "/account"}
+REDIRECTS = {"/index.html": "/", "/home": "/", "/error.html": "/", "/interest": "/account", "/interest.html": "/account"}
 REDIRECTS.update({f"/{page}.html": f"/{page}" for page in PAGES})
 for section in SECTIONS:
     REDIRECTS[f"/{section}"] = REDIRECTS[f"/{section}.html"] = f"/#{section}"

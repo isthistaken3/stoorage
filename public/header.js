@@ -133,5 +133,16 @@ const accountNav = (() => {
     check();
     document.dispatchEvent(new Event(event.newValue ? "loggedin" : "loggedout"));
   });
+  // The public home page. Someone who logged in meanwhile has their own at the same address (home.ts).
+  if (location.pathname === "/") {
+    document.addEventListener("loggedin", () => location.reload());
+    window.addEventListener("pageshow", (event) => {
+      try {
+        if (event.persisted && localStorage.getItem(SESSION_KEY)) location.reload();
+      } catch {
+        // Storage is blocked: reloading the page still works.
+      }
+    });
+  }
   return { show };
 })();

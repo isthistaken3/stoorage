@@ -5,7 +5,7 @@
  *   price in dollars = 1 + 6.99 * ((GB - 50) / 950) ^ 0.85
  *
  * So 50 GB is $1.00 and 1 TB is $7.99, and the same curve carries on to 1.5 TB. Anyone who needs more is asked to get in
- * touch. Square can't bill a subscription of less than $1. Changing this never changes an existing subscription, because each one keeps its own copy of its price.
+ * touch. Square's guide says a subscription has to be at least $1, so the price never starts lower. Changing this never changes an existing subscription, because each one keeps its own copy of its price.
  */
 export const MIN_GB = 50;
 export const MAX_GB = 1500; // The pages that say "1.5 TB" have to be changed along with this.

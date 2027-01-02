@@ -78,6 +78,12 @@ export const bytesAtSquare = ({ source }: SquareSubscription): number | null => 
   return bytes === undefined ? null : Number(bytes);
 };
 
+/**
+ * Square's "save card" answers with these under INVALID_REQUEST_ERROR, not PAYMENT_METHOD_ERROR, when the card was
+ * declined or its details are wrong. It doesn't say which.
+ */
+const CARD_CODES = ["INVALID_CARD_DATA", "INVALID_CARD", "SOURCE_USED", "SOURCE_EXPIRED", "CARD_TOKEN_USED", "CARD_TOKEN_EXPIRED"];
+
 /** Holds Square's error codes only. Its messages can repeat what was sent, which doesn't belong in logs. */
 export class SquareError extends Error {
   constructor(readonly status: number, readonly codes: string[], readonly aboutCard: boolean, action: string) {
@@ -117,7 +123,7 @@ export class Square {
     if (response.ok && !result.errors?.length) return result;
     const errors: { code?: string; category?: string }[] = Array.isArray(result.errors) ? result.errors : [];
     throw new SquareError(response.ok ? 500 : response.status, errors.map((error) => String(error.code)),
-      errors.some((error) => error.category === "PAYMENT_METHOD_ERROR"), action);
+      errors.some((error) => error.category === "PAYMENT_METHOD_ERROR" || CARD_CODES.includes(String(error.code))), action);
   }
 
   /** Repeating this with the same person gives the same customer. */

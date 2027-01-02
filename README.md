@@ -19,6 +19,7 @@ Everything in the top folder is Kivero Storage:
 |---|---|
 | `wrangler.jsonc` | Settings for the `storage` Worker: its database, background objects, rate limits and public files |
 | `index.ts` | The Worker's entry point: page addresses, and routing to everything below |
+| `home.ts`, `public/home.css`, `public/home.js` | What `/` shows someone who is logged in. Visitors get `public/index.html` at the same address |
 | `auth-server.ts`, `auth.ts` | Accounts and sign-in, using Better Auth inside a Durable Object |
 | `storage.ts`, `b2.ts` | The file API, and the connection to Backblaze B2 |
 | `storage-jobs.ts` | Background cleanup, daily checks and backups, in a second Durable Object |

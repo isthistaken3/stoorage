@@ -249,6 +249,63 @@ test("someone paying at Square without a record here is reported, not given stor
   assert.equal(site.limit(user), 100 * GB);
 });
 
+/** A subscription at Square that no checkout here knows about. */
+const addStranger = (square: any, bytes: number, customer = "customer-stranger") => {
+  const item = { id: `stranger-${bytes}`, customer_id: customer, plan_variation_id: "variation-monthly", status: "ACTIVE", version: 1, timezone: "UTC", invoice_ids: [],
+    charged_through_date: "2027-06-30", price_override_money: { amount: 100, currency: "USD" }, source: { name: `Kivero Storage (${bytes} bytes)` } };
+  square.subscriptions.set(item.id, item);
+  return item;
+};
+
+test("an unknown subscription stays reported while it runs, and closes once it has ended", async () => {
+  const { site, square } = await bought();
+  const stranger = addStranger(square, 50 * GB);
+  await site.check();
+  assert.deepEqual(site.openProblems(), ["unknown_subscription"]);
+  site.travel("2027-01-02T13:00:00Z");
+  await site.check();
+  assert.deepEqual(site.openProblems(), ["unknown_subscription"]);
+  stranger.status = "SOMETHING_NEW"; // Not a clear answer that it has ended.
+  site.travel("2027-01-03T14:00:00Z");
+  await site.check();
+  assert.deepEqual(site.openProblems(), ["unknown_subscription"]);
+  stranger.status = "CANCELED";
+  site.travel("2027-01-04T15:00:00Z");
+  const { problems } = await site.check();
+  assert.deepEqual(site.openProblems(), []);
+  assert.deepEqual(problems, []);
+});
+
+test("a notice that an unknown subscription has ended closes its report straight away", async () => {
+  const { site, square } = await bought();
+  const stranger = addStranger(square, 50 * GB);
+  await site.deliver(site.notice("subscription.created", "subscription", stranger));
+  assert.deepEqual(site.openProblems(), ["unknown_subscription"]);
+  stranger.status = "CANCELED";
+  await site.deliver(site.notice("subscription.updated", "subscription", stranger));
+  assert.deepEqual(site.openProblems(), []);
+});
+
+test("square-sandbox.mjs's subscriptions aren't reported, and earlier reports of them close", async () => {
+  const { site, square } = await bought();
+  const stranger = addStranger(square, 1000);
+  site.sql.prepare("INSERT INTO billing_discrepancies (subject, kind) VALUES (?, 'unknown_subscription')").run(stranger.id);
+  await site.check();
+  assert.deepEqual(site.openProblems(), []);
+});
+
+test("a subscription that looks like a test is still reported in production, or if it's a customer's", async () => {
+  const live = start({ vars: { SQUARE_ENVIRONMENT: "production", SQUARE_APPLICATION_ID: "sq0idp-x" } });
+  addStranger(live.square, 1000);
+  await live.check();
+  assert.deepEqual(live.openProblems(), ["unknown_subscription"]);
+
+  const { site, square, subscription } = await bought();
+  addStranger(square, 1000, subscription.customer_id);
+  await site.check();
+  assert.deepEqual(site.openProblems(), ["unknown_subscription"]);
+});
+
 test("Sandbox subscriptions stop counting the moment production is turned on", async () => {
   const { site, user } = await bought();
   Object.assign(site.env, { SQUARE_ENVIRONMENT: "production", SQUARE_APPLICATION_ID: "sq0idp-x" });
@@ -275,7 +332,7 @@ test("the administrator's page shows both sides and whether they agree", async (
   const { body } = await site.request("GET", "/api/billing/admin", admin);
   const [row] = body.subscriptions;
   assert.deepEqual([row.email, row.squareStatus, row.localState, row.purchasedBytes, row.agrees, row.paidThroughDate, row.nextBillingDate],
-    ["ann@example.com", "ACTIVE", "active", 100 * GB, true, "2027-01-31", "2027-02-01"]);
+    ["ann@example.com", "ACTIVE", "active", 100 * GB, true, "2027-02-01", "2027-02-01"]);
   const { body: person } = await site.request("GET", `/api/billing/admin/${user}`, admin);
   assert.equal(person.payments.length, 1);
   assert.equal(person.allowanceChanges.length, 1);
@@ -291,4 +348,17 @@ test("an administrator can raise a free allowance, and that's recorded", async (
   assert.equal(await site.upload(user, 5 * GB), "ok");
   const change = site.one("SELECT * FROM entitlement_changes");
   assert.deepEqual([change.source, change.is_automated, change.new_bytes], ["administrator", 0, 5 * GB]);
+});
+
+test("the same attempt arriving several times at once goes through, once", async () => {
+  const site = start();
+  const user = site.addUser("ann");
+  const attemptId = randomUUID();
+  const replies = await Promise.all([1, 2, 3, 4].map(() => site.buy(user, 100, { attemptId })));
+  assert.equal(replies.filter(({ status }) => status === 200).length, 1);
+  for (const { status, body } of replies) assert.ok(status === 200 || body.code === "payment_unconfirmed", body.code); // The page keeps those, and asks again.
+  assert.equal((await site.buy(user, 100, { attemptId })).status, 200);
+  assert.equal(site.square.subscriptions.size, 1);
+  assert.equal(site.square.payments.size, 1);
+  assert.equal(site.limit(user), 100 * GB);
 });

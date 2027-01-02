@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 // @ts-ignore: plain JavaScript, because the browser loads the same file.
 import { formatGb, gbToSlider, isValidGb, MAX_GB, MIN_GB, monthlyPriceCents, SLIDER_STEPS, sliderToGb, storageBytes } from "../public/pricing.js";
@@ -46,4 +48,20 @@ test("every GB has its own slider position, which leads back to it", () => {
 
 test("sizes read naturally", () => {
   assert.deepEqual([50, 999, 1000, 1500, 1234, 10_000].map(formatGb), ["50 GB", "999 GB", "1 TB", "1.5 TB", "1.234 TB", "10 TB"]);
+});
+
+test("every price written on a page is the one that's charged", () => {
+  const read = (name: string) => readFileSync(join(process.env.PROJECT!, "public", `${name}.html`), "utf8");
+  const price = (gb: number) => (monthlyPriceCents(gb) / 100).toFixed(2);
+  const home = read("index");
+  for (const [gb, name] of [[100, "100 GB"], [500, "500 GB"], [1000, "1 TB"]] as const) {
+    assert.ok(home.includes(`<dt>${name}</dt><dd>$${price(gb)} a month</dd>`), name);
+  }
+  const allowed = [50, 100, 500, 1000].map(price);
+  for (const page of ["index", "billing", "support"]) {
+    for (const [, found] of read(page).matchAll(/\$(\d+(?:\.\d+)?)/g)) assert.ok(allowed.includes(Number(found).toFixed(2)), `${page}.html says $${found}`);
+  }
+  // What search engines are told. The free account is 0.
+  const told = [...home.matchAll(/"price": "([\d.]+)"/g)].map(([, found]) => found);
+  assert.deepEqual(told, ["0", price(50), price(50)]);
 });

@@ -101,6 +101,8 @@ export class FakeSquare {
   declines = false;
   /** Says no to starting any subscription. */
   refuses = false;
+  /** Accepts a subscription, then stops it at once without a bill, as it does for an email address that can't exist. */
+  deactivates = false;
   calls: string[] = [];
   private number = 0;
   private id = (kind: string) => `${kind}-${++this.number}`;
@@ -128,18 +130,19 @@ export class FakeSquare {
       return ok({ customer: once(() => { const item = { id: this.id("customer"), reference_id: body.reference_id }; this.customers.set(item.id, item); return item; }) });
     }
     if (method === "POST" && path === "cards") {
-      return body.source_id === "declined" ? no(400, "CARD_DECLINED", "PAYMENT_METHOD_ERROR") : ok({ card: once(() => ({ id: this.id("card") })) });
+      return body.source_id === "declined" ? no(400, "INVALID_CARD_DATA") : ok({ card: once(() => ({ id: this.id("card") })) });
     }
     if (kind === "cards") return ok({ card: { id } });
     if (method === "POST" && path === "subscriptions") {
-      if (this.refuses) return no(400, "INVALID_CARD_DATA", "PAYMENT_METHOD_ERROR");
+      if (this.refuses) return no(400, "INVALID_CARD", "PAYMENT_METHOD_ERROR");
       return ok({ subscription: once(() => {
         const item: any = {
           id: this.id("subscription"), customer_id: body.customer_id, plan_variation_id: body.plan_variation_id, status: "ACTIVE", start_date: today(), version: 1,
           timezone: body.timezone, card_id: body.card_id, price_override_money: body.price_override_money, source: body.source, invoice_ids: [], annual: body.plan_variation_id.includes("annual"),
         };
         this.subscriptions.set(item.id, item);
-        this.bill(item);
+        if (this.deactivates) item.status = "DEACTIVATED";
+        else this.bill(item);
         return item;
       }) });
     }
@@ -152,9 +155,10 @@ export class FakeSquare {
     const item = (this as any)[kind]?.get(id);
     if (!item) return no(404, "NOT_FOUND");
     if (kind === "subscriptions" && action === "cancel") {
-      item.canceled_date = addDays(item.charged_through_date, 1);
-      item.version++;
+      if (item.canceled_date) return no(400, "BAD_REQUEST");
+      item.canceled_date = item.charged_through_date;
     } else if (method === "PUT") {
+      if (body.subscription.version !== item.version) return no(409, "CONFLICT");
       item.canceled_date = null;
       item.version++;
     }
@@ -172,7 +176,8 @@ export class FakeSquare {
     this.orders.set(order.id, order);
     this.invoices.set(invoice.id, invoice);
     subscription.invoice_ids.unshift(invoice.id);
-    subscription.charged_through_date = addDays(addMonths(today(), subscription.annual ? 12 : 1), -1);
+    // The day of the next bill, although Square's reference calls it the last day of this period.
+    subscription.charged_through_date = addMonths(today(), subscription.annual ? 12 : 1);
     subscription.version++;
     this.charge(invoice);
     return invoice;
@@ -186,8 +191,9 @@ export class FakeSquare {
       amount_money: { ...subscription.price_override_money }, ...(this.declines && { card_details: { errors: [{ code: "INSUFFICIENT_FUNDS" }] } }),
     };
     this.payments.set(payment.id, payment);
+    // A refused try is listed too, until another one works.
+    this.orders.get(invoice.order_id).tenders = [{ id: payment.id, payment_id: payment.id }];
     if (!this.declines) {
-      this.orders.get(invoice.order_id).tenders.push({ id: payment.id, payment_id: payment.id });
       invoice.status = "PAID";
       invoice.version++;
       invoice.updated_at = now;
@@ -200,7 +206,7 @@ export class FakeSquare {
     for (const item of this.subscriptions.values()) {
       if (item.status !== "ACTIVE") continue;
       if (item.canceled_date && item.canceled_date <= today()) { item.status = "CANCELED"; item.version++; }
-      else if (item.charged_through_date < today()) this.bill(item);
+      else if (item.charged_through_date <= today()) this.bill(item);
     }
   }
 

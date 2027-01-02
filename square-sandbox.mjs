@@ -35,7 +35,7 @@ const until = async (read, done, tries = 12) => {
   }
   return found;
 };
-const PRICE = { amount: 100, currency: "USD" }; // 50 GB. Also the least that Square allows for a subscription.
+const PRICE = { amount: 100, currency: "USD" }; // 50 GB. Also the least that Square's guide allows for a subscription.
 const LIST_PRICE = { amount: 500, currency: "USD" }; // The plan's own. Every subscription replaces it with its own price.
 const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 

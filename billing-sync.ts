@@ -7,7 +7,7 @@
  * entitlements.ts has the rules. migrations/0007_verify_subscriptions.sql checks the result each time it's used.
  */
 import type { Database } from "./auth-server";
-import { decide, isKnownStatus, readGraceDays, readVerifyTime, addDays, type Bill } from "./entitlements";
+import { decide, isKnownStatus, readGraceDays, readVerifyTime, type Bill } from "./entitlements";
 import { bytesAtSquare, isFromHere, Square, squareConfig, squareEnvironment, SquareError, type SquareDispute, type SquareInvoice, type SquarePayment, type SquareSubscription } from "./square";
 import type { StorageEnv } from "./storage";
 
@@ -19,6 +19,8 @@ const PAYMENTS_PER_BILL = 4;
 /** Square can need a moment before a payment shows up with its bill. Until then it's waited for, not reported. */
 const SETTLE_TIME = 15 * MINUTE;
 const MAX_TRIES = 12; // For one notice.
+/** What square-sandbox.mjs says it sold. Far smaller than anything on sale, so it can't be a real one. */
+const SANDBOX_TEST_BYTES = 1000;
 const isoTime = (offset = 0): string => new Date(Date.now() + offset).toISOString();
 const messageOf = (error: unknown): string => (error instanceof Error ? `${error.name === "Error" ? "" : `${error.name}: `}${error.message}` : "unknown").slice(0, 300);
 
@@ -141,6 +143,18 @@ const HARMLESS_DISPUTES = ["WON", "INQUIRY_CLOSED", "INQUIRY_EVIDENCE_REQUIRED",
 
 type Problem = [kind: string, details: object];
 
+/** The payments that Square's order lists for a bill. */
+async function readPayments(square: Square, invoice: SquareInvoice): Promise<SquarePayment[]> {
+  const order = invoice.order_id ? await square.order(invoice.order_id) : null;
+  const ids = [...new Set((order?.tenders ?? []).map((tender) => tender.payment_id || tender.id))].filter((id): id is string => Boolean(id)).slice(0, PAYMENTS_PER_BILL);
+  const found: SquarePayment[] = [];
+  for (const id of ids) {
+    const payment = await square.payment(id);
+    if (payment.order_id === invoice.order_id) found.push(payment);
+  }
+  return found;
+}
+
 /** Follows a bill to its order and payments. The bill's own "paid" isn't believed without them. */
 async function readBill(db: Database, square: Square, row: Row, invoice: SquareInvoice, payments: SquarePayment[], problems: Problem[]): Promise<Bill["outcome"]> {
   const { status } = invoice;
@@ -154,17 +168,19 @@ async function readBill(db: Database, square: Square, row: Row, invoice: SquareI
       `SELECT 1 AS yes FROM billing_payments WHERE environment = ?1 AND status = 'FAILED' AND user_id = ?2 AND (square_order_id = ?3
          OR (subscription_id IS NULL AND square_customer_id = ?4 AND amount = ?5 AND created_at >= ?6)) LIMIT 1`,
     ).bind(row.environment, row.user_id, invoice.order_id ?? "", row.square_customer_id, row.price_amount, new Date(invoice.created_at ?? Date.now()).toISOString()).first();
-    return failure || status === "FAILED" ? "failed" : "unpaid";
+    if (failure || status === "FAILED") return "failed";
+    // No notice said that the card was refused, but Square's order does. Waiting for the notice would leave people guessing.
+    const found = await readPayments(square, invoice);
+    payments.push(...found);
+    return found.some((payment) => payment.status === "FAILED") ? "failed" : "unpaid";
   }
 
-  const order = invoice.order_id ? await square.order(invoice.order_id) : null;
-  const ids = [...new Set((order?.tenders ?? []).map((tender) => tender.payment_id || tender.id))].filter((id): id is string => Boolean(id)).slice(0, PAYMENTS_PER_BILL);
+  const found = await readPayments(square, invoice);
+  const ids = found.map(({ id }) => id);
+  payments.push(...found);
   let paid = 0;
   let refunded = 0;
-  for (const id of ids) {
-    const payment = await square.payment(id);
-    if (payment.order_id !== invoice.order_id) continue;
-    payments.push(payment);
+  for (const payment of found) {
     if (payment.status !== "COMPLETED" || payment.amount_money?.currency !== row.currency || !wholeAmount(payment.amount_money.amount)) continue;
     paid += payment.amount_money.amount;
     refunded += payment.refunded_money?.amount ?? 0;
@@ -289,7 +305,7 @@ async function readAndSave(env: StorageEnv, square: Square, row: Row, asked: str
          ended_at = CASE WHEN ?18 = 1 THEN NULL ELSE COALESCE(ended_at, ?14) END
        WHERE id = ?15 AND ${NOT_NEWER("?14")}`,
     ).bind(status, subscription.start_date ?? null, canceledDate, charged, verdict.paidThrough,
-      subscription.status === "ACTIVE" && !canceledDate && charged ? addDays(charged, 1) : null, verdict.accessEndsAt,
+      subscription.status === "ACTIVE" && !canceledDate ? charged : null, verdict.accessEndsAt,
       verdict.paidBill, paidAt ? new Date(paidAt).toISOString() : null, upToDate ? null : newest?.public_url ?? null, upToDate ? 1 : 0, subscription.card_id ?? null,
       subscription.version ?? 0, asked, row.id, verdict.verification, new Date(Date.parse(asked) + readVerifyTime(env.BILLING_VERIFY_HOURS)).toISOString(), running ? 1 : 0),
     ...(verdict.paidBill && !row.last_paid_invoice_id ? [announceSale(db, row)] : []),
@@ -328,7 +344,11 @@ async function isOurs(db: Database, square: Square, squareId: string, known?: Sq
 
   const owner = await db.prepare("SELECT user_id AS id FROM billing_customers WHERE square_customer_id = ? AND environment = ?")
     .bind(subscription.customer_id, square.environment).first<{ id: string }>();
-  if ((owner || isFromHere(subscription)) && ["ACTIVE", "PENDING", "PAUSED"].includes(subscription.status)) {
+  const isTest = !owner && square.environment === "sandbox" && bytesAtSquare(subscription) === SANDBOX_TEST_BYTES;
+  const running = ["ACTIVE", "PENDING", "PAUSED"].includes(subscription.status);
+  if (isTest || (!running && isKnownStatus(subscription.status))) {
+    await resolve(db, squareId).run(); // Nobody is being charged for nothing, or not any more.
+  } else if (running && (owner || isFromHere(subscription))) {
     await report(db, squareId, "unknown_subscription", owner?.id ?? null, {
       customer: subscription.customer_id, planVariation: subscription.plan_variation_id ?? null, status: subscription.status,
       note: "Someone may be paying for storage they don't have. See subscription-recovery.md.",

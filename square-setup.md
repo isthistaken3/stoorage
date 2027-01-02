@@ -2,7 +2,8 @@
 
 Paid storage is in **test mode**. Nothing here charges real money until step 7.
 
-The code has been tested against a stand-in for Square, never the real one. Steps 2 and 5 are what show that it works.
+On January 2, 2027 the code was tested with the real Sandbox: paying, declined cards, canceling, keeping, upgrading and refunds.
+Repeat steps 2 and 5 after changing anything about payments.
 
 ## 1. Get the Sandbox credentials
 
@@ -35,9 +36,10 @@ dollars a month = 1 + 6.99 x ((GB - 50) / 950) ^ 0.85
 ```
 
 - Every subscription uses the same variation. Its exact price is sent with it (`price_override_money`).
-- The most that's sold is 1.5 TB (`MAX_GB`). Above that, people are asked to get in touch. Full accounts over about 1.54 TB cost
-  more to store than they pay.
-- Square doesn't allow subscriptions under $1, so the price can't start lower than that.
+- The most that's sold is 1.5 TB (`MAX_GB`). Above that, people are asked to get in touch. At Backblaze's $6.95 per TB for 30 days,
+  an account over about 1.2 TB that's completely full can cost up to 42 cents a month more than it pays.
+- Square's guide says that subscriptions can't be under $1, so the price can't start lower than that. The Sandbox does accept less
+  (tried on January 2, 2027), but that isn't a promise about production, so don't rely on it.
 - To change prices, change the formula and its tests. Existing subscribers keep the price they agreed to.
 - Each size and price that's been sold is a row in `subscription_plans`. It's made by the checkout. Don't edit or delete it.
 
