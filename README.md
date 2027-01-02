@@ -22,6 +22,13 @@ Everything in the top folder is Kivero Storage:
 | `auth-server.ts`, `auth.ts` | Accounts and sign-in, using Better Auth inside a Durable Object |
 | `storage.ts`, `b2.ts` | The file API, and the connection to Backblaze B2 |
 | `storage-jobs.ts` | Background cleanup, daily checks and backups, in a second Durable Object |
+| `billing.ts` | Subscriptions: buying, canceling, notices from Square, and what administrators can look up |
+| `billing-sync.ts` | Asks Square what's really been paid, saves it, and repairs differences every hour |
+| `entitlements.ts` | The rules for how long paid storage lasts |
+| `square.ts` | The connection to Square |
+| `square-sandbox.mjs` | Checks the real Square Sandbox against what the code expects |
+| `rollback/` | Undoes database changes. See `subscription-recovery.md` |
+| `test/` | Automated tests. They use stand-ins for Square and Backblaze |
 | `migrations/` | The D1 database's tables and rules. Never edit one that has been applied; add a new one |
 | `public/` | The website. Everything in it is published except what `.assetsignore` lists, and nothing outside it is |
 | `public/contact.js`, `contact.html`, `contact-page.js` | The "Contact via email" links, and the page they open |
@@ -45,7 +52,7 @@ npx wrangler dev
 Then open <http://localhost:8787>. To preview only the pages, run `python server.py` and open <http://localhost:1111>.
 
 To check that the Worker builds, without publishing anything: `npx wrangler deploy --dry-run`.
-There are no automated tests yet.
+To run the tests: `npm test`. They don't need any accounts or the internet.
 
 ## Deploying
 
@@ -71,7 +78,7 @@ Create these folders when there's something to put in them. For each new product
 
 1. Give its `wrangler.jsonc` a unique `name`. The name is also the address, so `docs` becomes `docs.kivero.workers.dev`.
    `get` is set aside for the main Kivero website.
-2. Give it its own rate-limit `namespace_id` values. Storage uses 1001 and 1002.
+2. Give it its own rate-limit `namespace_id` values. Storage uses 1001 to 1003.
 3. In Cloudflare, create its Worker, connect it to this repository, and set **Settings > Build > Root directory** to
    `apps/<product>`.
 4. Set **Build watch paths** so that each Worker is only rebuilt for its own changes. The new product includes
@@ -88,4 +95,6 @@ together unchanged. Its **Root directory** in Cloudflare has to change at the sa
 - [Google sign-in setup](google-setup.md) and [Microsoft sign-in setup](microsoft-setup.md)
 - [Recovering an account](account-recovery.md)
 - [Recovering files and data](storage-recovery.md)
+- [Square setup](square-setup.md)
+- [How subscriptions are checked, and fixing them](subscription-recovery.md)
 - [To-do list](todo.txt)

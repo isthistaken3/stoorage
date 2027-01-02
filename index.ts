@@ -1,6 +1,8 @@
-/** Kivero Storage Cloudflare Worker: clean URL routing, matching server.py, sign-in and files. */
+/** Kivero Storage Cloudflare Worker: clean URL routing, matching server.py, sign-in, files and subscriptions. */
 import { authMethods, isLocal, type AuthEnv } from "./auth-server";
-import { handleStorage, isStorageRoute, readBody, type StorageEnv } from "./storage";
+import { handleBilling, isBillingRoute } from "./billing";
+import { squareEnvironment } from "./square";
+import { handleStorage, isStorageRoute, jobs, readBody, type StorageEnv } from "./storage";
 
 export { AuthServer } from "./auth-server";
 export { StorageJobs } from "./storage-jobs";
@@ -22,6 +24,7 @@ const PAGES = new Map([
   ["/donate", "/donate.html"],
   ["/privacy", "/privacy.html"],
   ["/account", "/account.html"],
+  ["/billing", "/billing.html"],
   ["/contact", "/contact.html"],
   ["/files", "/files.html"],
 ]);
@@ -41,6 +44,7 @@ const REDIRECTS = new Map([
   ["/interest", "/account"],
   ["/interest.html", "/account"],
   ["/account.html", "/account"],
+  ["/billing.html", "/billing"],
   ["/contact.html", "/contact"],
   ["/files.html", "/files"],
   ["/error.html", "/"],
@@ -211,15 +215,31 @@ const PAGE_POLICY = [
   "connect-src 'self' https://*.backblazeb2.com", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join("; ");
 
+/**
+ * The page with the card form also needs Square, whose code adds its own styles and sends the card number
+ * straight to Square. No other page allows it. The list is from Square's Web Payments SDK documentation.
+ */
+function billingPolicy(env: Env): string {
+  const sandbox = squareEnvironment(env) === "sandbox";
+  const sdk = `https://${sandbox ? "sandbox." : ""}web.squarecdn.com`;
+  const pay = `https://pci-connect.${sandbox ? "squareupsandbox" : "squareup"}.com`;
+  return [
+    "default-src 'self'", `script-src 'self' ${sdk}`, `style-src 'self' 'unsafe-inline' ${sdk}`, "img-src 'self' data:",
+    `connect-src 'self' ${sdk} ${pay} https://o160250.ingest.sentry.io`, `frame-src ${sdk}`,
+    "font-src 'self' https://square-fonts-production-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net",
+    "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 /** Adds the headers that every reply should have. Ones that are already set stay as they are. */
-function protect(response: Response, url: URL): Response {
+function protect(response: Response, url: URL, env: Env): Response {
   const copy = new Response(response.body, response);
   const set = (name: string, value: string) => { if (!copy.headers.has(name)) copy.headers.set(name, value); };
   set("X-Content-Type-Options", "nosniff");
   set("Referrer-Policy", "strict-origin-when-cross-origin");
   if (url.protocol === "https:") set("Strict-Transport-Security", "max-age=31536000");
   if (copy.headers.get("Content-Type")?.startsWith("text/html")) {
-    set("Content-Security-Policy", PAGE_POLICY);
+    set("Content-Security-Policy", url.pathname.replace(/\/+$/, "") === "/billing" ? billingPolicy(env) : PAGE_POLICY);
     set("X-Frame-Options", "DENY");
   }
   return copy;
@@ -262,7 +282,12 @@ export default {
       return fail(500, "Something went wrong. Please try again in a few minutes.", { code: "failed" });
     });
     return protect(await withErrorPage(response, request, env).catch(() => new Response(
-      "Something went wrong. Please try again in a few minutes, or write to director.camera.d@gmail.com.", { status: 500 })), url);
+      "Something went wrong. Please try again in a few minutes, or write to director.camera.d@gmail.com.", { status: 500 })), url, env);
+  },
+
+  /** The background work normally wakes itself. This makes sure it does, so checks with Square can't silently stop. */
+  async scheduled(_event: unknown, env: Env, ctx: Context): Promise<void> {
+    ctx.waitUntil(jobs(env as unknown as StorageEnv).wake());
   },
 };
 
@@ -279,6 +304,7 @@ async function respond(request: Request, env: Env, ctx: Context): Promise<Respon
   }
   if (route === "/api/interest") return submitInterest(request, env);
   if (url.pathname.startsWith("/api/auth/")) return handleAuth(request, env);
+  if (isBillingRoute(url.pathname)) return handleBilling(request, env, ctx, url);
   if (isStorageRoute(url.pathname)) return handleStorage(request, env, ctx, url);
   if (route === "/api/auth-methods") return reply(200, authMethods(env, url));
 

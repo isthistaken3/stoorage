@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="See, change or cancel your Kivero Storage subscription.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0f1113">
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>Subscription | Kivero Storage</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/contact.js" defer></script>
+  <script src="/header.js" defer></script>
+  <script src="/script.js" defer></script>
+  <script src="/billing.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="navbar container" aria-label="Main navigation">
+      <button class="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links"><span></span><span></span><span></span></button>
+      <div class="nav-links" id="nav-links">
+        <a href="/">Home</a>
+        <a href="/#features">Features</a>
+        <a href="/#security">Security</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/support">Support</a>
+        <a href="/donate" class="donate-link">Donate</a>
+      </div>
+      <a class="brand" href="/" aria-label="Kivero Storage home">
+        <img class="brand-mark" src="/favicon.svg" alt="Kivero logo" width="28" height="28">
+        <span>Kivero Storage</span>
+      </a>
+      <div class="theme-picker">
+        <button class="theme-toggle" type="button" aria-label="Change theme" aria-expanded="false" aria-controls="theme-menu"><span class="theme-icon" aria-hidden="true"></span></button>
+        <div class="theme-menu" id="theme-menu" role="group" aria-label="Theme" hidden>
+          <button type="button" data-theme-option="light" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Light</button>
+          <button type="button" data-theme-option="dark" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>Dark</button>
+          <button type="button" data-theme-option="system" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span>System</button>
+        </div>
+      </div>
+      <div class="account-nav" data-account-nav>
+        <a class="login-link" href="/account">Log in</a>
+      </div>
+    </nav>
+  </header>
+  <main>
+    <section class="page-content container account-layout">
+      <p class="form-status" id="billing-status" role="status" hidden></p>
+      <noscript><p class="form-status" data-tone="error">This page needs JavaScript. Please turn it on and reload the page.</p></noscript>
+
+      <div class="form-card" id="billing" hidden>
+        <h1>Your subscription</h1>
+        <p class="notice" id="sandbox-note" hidden>Test mode: no real money is charged, and real cards don't work.</p>
+        <dl class="account-details" id="billing-details"></dl>
+        <p class="notice" id="billing-note" hidden></p>
+        <p class="notice" id="over-limit" hidden>You're using more than your allowance. You can still open, download and delete your files, but you can't upload more until there's room.</p>
+        <div class="account-options">
+          <a class="button button-primary" id="pay-bill" target="_blank" rel="noopener" hidden>Pay with Square</a>
+          <button class="button button-plain" type="button" id="keep" hidden>Keep my subscription</button>
+          <button class="button button-plain" type="button" id="cancel" hidden>Cancel subscription</button>
+        </div>
+        <p id="no-plans" hidden>Paid storage isn't available yet.</p>
+        <form id="subscribe" hidden>
+          <h2>Get more storage</h2>
+          <div class="field"><label class="field-label" for="plan">Plan</label><select id="plan" required></select></div>
+          <div class="field"><span class="field-label">Card</span><div class="card-form" id="card"></div></div>
+          <p class="form-consent">You'll be charged this price now, and again each month or year until you cancel. Square handles the payment, and Kivero never sees your card number.</p>
+          <button class="button button-primary" type="submit" id="pay" disabled>Subscribe</button>
+        </form>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand footer-brand" href="/" aria-label="Storage home"><img class="brand-mark" src="/favicon.svg" alt="Kivero logo" width="28" height="28"><span>Storage</span></a>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/#features">Features</a>
+        <a href="/#security">Security</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/support">Support</a>
+        <a href="/donate">Donate</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/contact" target="_blank" rel="noopener" data-contact="Question">Contact via email</a>
+      </nav>
+      <span class="copyright">© <span data-year>2026</span> Kivero. Storage is a Kivero service.</span>
+    </div>
+  </footer>
+</body>
+</html>

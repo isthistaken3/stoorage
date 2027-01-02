@@ -2,13 +2,15 @@
  * The file API: uploads, downloads, browsing, the recycle bin, older versions, storage limits and feedback.
  *
  * - Every query includes the signed-in person's ID, so changing an ID in a request finds nothing.
- * - Both storage limits are enforced by triggers in migrations/0003_add_file_storage.sql.
+ * - Both storage limits are enforced by triggers. The newest version of the check is in migrations/0007_verify_subscriptions.sql.
  * - Permanent deletion is only requested here. storage-jobs.ts carries it out.
  */
 import type { Database } from "./auth-server";
 import { B2, B2Error, isB2Ready, MAX_SENDING_TIME, type B2Env, type StoredObject } from "./b2";
+import { recordAllowances, verifyBeforeUpload } from "./billing-sync";
+import type { SquareEnv } from "./square";
 
-export interface StorageEnv extends B2Env {
+export interface StorageEnv extends B2Env, SquareEnv {
   DB: Database;
   AUTH: {
     idFromName(name: string): object;
@@ -21,9 +23,10 @@ export interface StorageEnv extends B2Env {
     get(id: object, options?: { locationHint?: string }): { wake(checkNow?: boolean): Promise<void> };
   };
   STORAGE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  BILLING_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
-type Context = { waitUntil(promise: Promise<unknown>): void };
+export type Context = { waitUntil(promise: Promise<unknown>): void };
 type Json = Record<string, unknown>;
 
 export const MAX_TOTAL_BYTES = 9_500_000_000; // Also fixed in the database.
@@ -47,12 +50,12 @@ export interface Reservation {
   replace_file_id: string | null; part_size: number | null; sending_at: string | null; closed_at: string | null;
 }
 
-const isoTime = (offset = 0): string => new Date(Date.now() + offset).toISOString();
-const reply = (status: number, body: object, headers: Record<string, string> = {}): Response =>
+export const isoTime = (offset = 0): string => new Date(Date.now() + offset).toISOString();
+export const reply = (status: number, body: object, headers: Record<string, string> = {}): Response =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers } });
 
 /** An expected problem, with a message the visitor can read. */
-class Refusal extends Error {
+export class Refusal extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly extra: Json = {}) {
     super(message);
   }
@@ -73,7 +76,7 @@ const LIMIT_REFUSALS: Record<string, [number, string]> = {
 
 const isNameTaken = (error: unknown): boolean => /idx_(files|folders)_unique_name/.test(String(error));
 
-const jobs = (env: StorageEnv) => env.STORAGE_JOBS.get(env.STORAGE_JOBS.idFromName("storage"), { locationHint: "enam" });
+export const jobs = (env: StorageEnv) => env.STORAGE_JOBS.get(env.STORAGE_JOBS.idFromName("storage"), { locationHint: "enam" });
 
 export const audit = (db: Database, actor: string | null, action: string, type: string, id: string | null, details: Json = {}) =>
   db.prepare("INSERT INTO audit_logs (actor_user_id, action, target_type, target_id, metadata) VALUES (?, ?, ?, ?, ?)")
@@ -109,7 +112,7 @@ export async function readBody(request: Request, max: number): Promise<Uint8Arra
   return body;
 }
 
-async function readJson(request: Request): Promise<Json> {
+export async function readJson(request: Request): Promise<Json> {
   const body = await readBody(request, 30_000);
   try {
     const input = JSON.parse(new TextDecoder().decode(body ?? new Uint8Array()));
@@ -196,12 +199,17 @@ function requireOpen(upload: Reservation): void {
   }
 }
 
-/** Stops data for uploads already under way if the total is somehow above the limit. */
-async function requireServiceRoom(db: Database): Promise<void> {
+/** Stops data for uploads already under way if the total is somehow above the limit, or the person's allowance has shrunk since. */
+async function requireRoom(db: Database, userId: string): Promise<void> {
   const over = await db.prepare(
     "SELECT 1 AS over FROM storage_totals WHERE used_bytes + reserved_bytes + unaccounted_bytes > limit_bytes",
   ).first();
   if (over) throw new Refusal(LIMIT_REFUSALS.service_full[0], "service_full", LIMIT_REFUSALS.service_full[1]);
+  // What's reserved for this upload is already counted.
+  const full = await db.prepare(
+    "SELECT 1 AS full FROM storage_entitlements e JOIN storage_usage u ON u.user_id = e.user_id WHERE e.user_id = ? AND u.used_bytes + u.reserved_bytes > e.limit_bytes",
+  ).bind(userId).first();
+  if (full) throw new Refusal(LIMIT_REFUSALS.user_full[0], "user_full", LIMIT_REFUSALS.user_full[1]);
 }
 
 async function startUpload(env: StorageEnv, ctx: Context, userId: string, input: Json): Promise<Response> {
@@ -231,6 +239,7 @@ async function startUpload(env: StorageEnv, ctx: Context, userId: string, input:
     else if (same && input.ifExists === "rename") name = await freeName(env.DB, "files", userId, folderId, name);
     else if (same) throw new Refusal(409, "name_taken", "A file with that name is already in this folder.", { fileId: same.id });
 
+    await verifyBeforeUpload(env, userId, size);
     try {
       // The triggers check both limits and reserve the space as part of this one statement.
       await env.DB.prepare(
@@ -274,7 +283,7 @@ async function partLinks(env: StorageEnv, upload: Reservation, input: Json): Pro
   if (!upload.b2_upload_id || !wanted.length || wanted.length > 10 || !valid) {
     throw new Refusal(422, "bad_request", "Those parts don't belong to this upload.");
   }
-  await requireServiceRoom(env.DB);
+  await requireRoom(env.DB, upload.user_id);
   await extendUpload(env.DB, upload);
   const b2 = new B2(env);
   const links: Record<string, string> = {};
@@ -295,7 +304,7 @@ async function receivePart(request: Request, env: StorageEnv, upload: Reservatio
   requireOpen(upload);
   if (!upload.b2_upload_id || part < 1 || part > partCount(upload)) throw notFound();
   requireLength(request, partSize(upload, part));
-  await requireServiceRoom(env.DB);
+  await requireRoom(env.DB, upload.user_id);
   await extendUpload(env.DB, upload);
   await new B2(env).putPart(upload.b2_object_key, upload.b2_upload_id, part, request.body, partSize(upload, part));
   return reply(200, { ok: true });
@@ -307,7 +316,7 @@ async function receiveFile(request: Request, env: StorageEnv, ctx: Context, uplo
   requireOpen(upload);
   if (upload.part_size) throw new Refusal(409, "bad_request", "This file has to be sent in parts.");
   requireLength(request, upload.reserved_bytes);
-  await requireServiceRoom(env.DB);
+  await requireRoom(env.DB, upload.user_id);
 
   // Only one attempt at a time, so a retry can't leave a second copy behind.
   const claimed = await env.DB.prepare(
@@ -667,7 +676,7 @@ async function listRecent(db: Database, userId: string): Promise<Response> {
 async function summary(env: StorageEnv, ctx: Context, user: { id: string; role: string }): Promise<Response> {
   const configured = isB2Ready(env);
   const [usage, totals, notices] = await env.DB.batch<any>([
-    env.DB.prepare(`SELECT used_bytes AS used, reserved_bytes AS reserved, storage_limit_bytes AS "limit" FROM storage_usage JOIN users ON users.id = user_id
+    env.DB.prepare(`SELECT used_bytes AS used, reserved_bytes AS reserved, limit_bytes AS "limit" FROM storage_usage JOIN storage_entitlements USING (user_id)
       WHERE user_id = ?`).bind(user.id),
     env.DB.prepare("SELECT level, COALESCE(checked_at, '') AS checked_at FROM storage_totals WHERE id = 1"),
     env.DB.prepare(`SELECT id, type, title, body, link, created_at AS createdAt FROM notifications WHERE user_id = ? AND read_at IS NULL
@@ -967,7 +976,8 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
   if (path === "storage" && request.method === "GET") {
     const [totals, users] = await db.batch<any>([
       db.prepare("SELECT * FROM storage_totals WHERE id = 1"),
-      db.prepare(`SELECT id, email, used_bytes AS used, reserved_bytes AS reserved, file_count AS files, storage_limit_bytes AS "limit"
+      db.prepare(`SELECT id, email, used_bytes AS used, reserved_bytes AS reserved, file_count AS files, storage_limit_bytes AS "limit",
+        (SELECT paid_bytes FROM storage_entitlements e WHERE e.user_id = users.id) AS paid
         FROM users JOIN storage_usage ON user_id = users.id ORDER BY used_bytes DESC LIMIT 200`),
     ]);
     const { check_result, ...rest } = totals.results[0];
@@ -1028,7 +1038,10 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
     const old = await db.prepare("SELECT storage_limit_bytes AS bytes FROM users WHERE id = ?").bind(user).first<{ bytes: number }>();
     if (!old) throw notFound();
     await db.batch([
+      // Both are needed. The column alone can't give more than the free 2 GB.
+      db.prepare("INSERT INTO storage_grants (user_id, limit_bytes, granted_by, reason) VALUES (?, ?, ?, 'Set by an administrator')").bind(user, limit, adminId),
       db.prepare("UPDATE users SET storage_limit_bytes = ? WHERE id = ?").bind(limit, user),
+      ...recordAllowances(db, "administrator", user, "Free allowance set by an administrator", false),
       audit(db, adminId, "storage_limit.changed", "user", user, { from: old.bytes, to: limit }),
     ]);
     return reply(200, { ok: true });
@@ -1041,17 +1054,23 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
 const ROUTES = /^\/api\/(storage|home|recent|starred|search|files|folders|trash|selection|uploads|notifications|feedback|admin)(?:\/|$)/;
 export const isStorageRoute = (path: string): boolean => ROUTES.test(path);
 
-async function route(request: Request, env: StorageEnv, ctx: Context, url: URL): Promise<Response> {
-  const { DB: db } = env;
-  const { method } = request;
+/** Who is asking, from their session and never from anything else in the request. Also refuses other websites and floods. */
+export async function requireUser(request: Request, env: StorageEnv, url: URL): Promise<{ id: string; role: string }> {
   const cookie = request.headers.get("Cookie") ?? "";
   const user = cookie && await env.AUTH.get(env.AUTH.idFromName("auth"), { locationHint: "enam" }).whoIs(cookie, url.origin);
   if (!user) throw new Refusal(401, "signed_out", "Please log in first.");
 
-  const reading = method === "GET" || method === "HEAD";
+  const reading = request.method === "GET" || request.method === "HEAD";
   // Other websites can't make changes using someone's sign-in.
   if (!reading && request.headers.get("Origin") !== url.origin) throw new Refusal(403, "wrong_site", "Please use the Storage website.");
   if (!(await env.STORAGE_LIMITER.limit({ key: user.id })).success) throw new Refusal(429, "slow_down", "Too many requests. Please wait a minute.");
+  return user;
+}
+
+async function route(request: Request, env: StorageEnv, ctx: Context, url: URL): Promise<Response> {
+  const { DB: db } = env;
+  const { method } = request;
+  const user = await requireUser(request, env, url);
 
   const [section, id, action, extra, last] = url.pathname.replace(/\/+$/, "").slice("/api/".length).split("/");
   const at = `${method === "HEAD" ? "GET" : method} ${section}${id ? "/:id" : ""}${action ? `/${action}` : ""}${extra ? "/:id" : ""}${last ? `/${last}` : ""}`;
@@ -1138,15 +1157,20 @@ export async function handleStorage(request: Request, env: StorageEnv, ctx: Cont
   try {
     return await route(request, env, ctx, url);
   } catch (error) {
-    if (error instanceof Refusal) {
-      const wait: Record<string, string> = error.status === 429 || error.status === 503 ? { "Retry-After": "30" } : {};
-      return reply(error.status, { ok: false, code: error.code, message: error.message, ...error.extra }, wait);
-    }
-    console.error(`${request.method} ${url.pathname} failed:`, error);
-    const storage = error instanceof B2Error;
-    return reply(storage ? 502 : 500, {
-      ok: false, code: storage ? "storage_problem" : "failed",
-      message: storage ? "The storage service had a problem. Please try again in a few minutes." : "Something went wrong. Please try again in a few minutes.",
-    });
+    return sendError(error, request, url);
   }
+}
+
+/** Turns anything that went wrong into a reply that's safe to show. */
+export function sendError(error: unknown, request: Request, url: URL): Response {
+  if (error instanceof Refusal) {
+    const wait: Record<string, string> = error.status === 429 || error.status === 503 ? { "Retry-After": "30" } : {};
+    return reply(error.status, { ok: false, code: error.code, message: error.message, ...error.extra }, wait);
+  }
+  console.error(`${request.method} ${url.pathname} failed:`, error);
+  const storage = error instanceof B2Error;
+  return reply(storage ? 502 : 500, {
+    ok: false, code: storage ? "storage_problem" : "failed",
+    message: storage ? "The storage service had a problem. Please try again in a few minutes." : "Something went wrong. Please try again in a few minutes.",
+  });
 }

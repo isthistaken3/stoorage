@@ -50,6 +50,25 @@
       "name": "STORAGE_LIMITER",
       "namespace_id": "1002",
       "simple": { "limit": 600, "period": 60 }
+    },
+    // Subscribing, canceling and keeping a subscription: 10 a minute for each person.
+    {
+      "name": "BILLING_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 10, "period": 60 }
     }
-  ]
+  ],
+  // Wakes the background work every hour, in case it ever stops waking itself. Times are UTC.
+  "triggers": { "crons": ["23 * * * *"] },
+  // Payments (square-setup.md). These aren't secret. The Square keys are, and are saved in the Cloudflare dashboard.
+  "vars": {
+    // "sandbox" is for testing with pretend cards. "production" charges real money.
+    "SQUARE_ENVIRONMENT": "sandbox",
+    // Exactly the address registered in Square's Developer Console.
+    "SQUARE_WEBHOOK_URL": "https://storage.kivero.workers.dev/api/billing/webhook",
+    // Whole days that paid storage lasts after the last paid day, when a renewal fails. 0 to 30.
+    "BILLING_GRACE_DAYS": "7",
+    // Whole hours that Square's last answer is trusted for when it can't be reached. 1 to 168.
+    "BILLING_VERIFY_HOURS": "72"
+  }
 }

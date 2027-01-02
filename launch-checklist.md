@@ -41,6 +41,11 @@ Use files you don't mind losing.
 - [x] Write a privacy policy. It's at <https://storage.kivero.workers.dev/privacy>. Update it when what's collected changes.
 - [x] Remove the home IP address from `server.py`. The repository is public, and its history still has the address.
 
+## 5. Before charging real money
+
+- [ ] Do everything in `square-setup.md` in the Sandbox first, including the renewal check a day later.
+- [ ] Raise the 9.5 GB limit for the whole service. Until then, plans above it can't be sold.
+
 ## Every week
 
 - [ ] Download the latest backup and keep it somewhere private. It contains email addresses and scrambled

@@ -1,0 +1,5 @@
+# Private pages aren't blocked here. They say "noindex" instead, which search engines can only see if they may visit.
+User-agent: *
+Allow: /
+
+Sitemap: https://storage.kivero.workers.dev/sitemap.xml

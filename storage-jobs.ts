@@ -4,14 +4,17 @@
  *   - permanently deletes what people asked for, and what's been in the recycle bin for 30 days
  *   - backs up the database every day
  *   - compares the database with the bucket every day
+ *   - checks subscriptions and payments with Square, in case one of its notices was missed (billing-sync.ts)
  *
- * It wakes itself every hour, and sooner when storage.ts asks. The free plan allows 50 outside
+ * It wakes itself every hour, and sooner when storage.ts asks. A Cron Trigger (wrangler.jsonc) also wakes it, in
+ * case that ever stops. The free plan allows 50 outside
  * requests each time, so big jobs are done in steps. This is the only code that deletes people's
  * files from Backblaze, and it only deletes versions the database has already marked.
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Database } from "./auth-server";
 import { B2, B2Error, isB2Ready } from "./b2";
+import { reconcile } from "./billing-sync";
 import { audit, finishUpload, KEEP_DELETED_DAYS, markPurged, MAX_TOTAL_BYTES, SENDING_TIME, type Reservation, type StorageEnv } from "./storage";
 
 const HOUR = 3_600_000;
@@ -23,7 +26,13 @@ const ROWS_AT_ONCE = 20_000; // A database up to this size is backed up as of on
 /** Short-lived sign-in data. Leaving it out means a stolen backup can't be used to sign in as someone. */
 const NOT_BACKED_UP = ["sessions", "auth_verifications", "auth_rate_limits", "d1_migrations"];
 /** Tables others refer to come first. Any table not listed is added at the end. */
-const BACKUP_ORDER = ["users", "auth_identities", "passkeys", "storage_usage", "storage_totals", "folders", "files", "file_versions", "upload_reservations"];
+const BACKUP_ORDER = ["users", "auth_identities", "passkeys", "storage_usage", "storage_totals", "folders", "files", "file_versions", "upload_reservations",
+  "billing_settings", "subscription_plans", "billing_customers", "subscriptions", "subscription_history", "billing_payments", "billing_payment_history"];
+/**
+ * A restored database only knows what was true when it was backed up, so nobody's paid storage counts until Square has been
+ * asked again. That starts with the next hourly check, or someone's next upload.
+ */
+const ASK_SQUARE_AGAIN = "UPDATE subscriptions SET verified_until = NULL, synced_at = NULL, last_attempt_at = NULL;";
 
 const isoTime = (offset = 0): string => new Date(Date.now() + offset).toISOString();
 const logProblem = (error: unknown) => console.error("Storage job failed:", error);
@@ -74,10 +83,13 @@ export class StorageJobs extends DurableObject<StorageEnv> {
     // Set first, so the hourly routine carries on even if something below fails.
     await this.storage.setAlarm(Date.now() + HOUR);
     await this.forgetOldSignIns().catch(logProblem);
-    if (!isB2Ready(this.env)) return;
     this.requests = 0;
+    let more = await this.checkBilling().catch((error) => (logProblem(error), false));
+    if (!isB2Ready(this.env)) {
+      if (more) await this.storage.setAlarm(Date.now() + 1000);
+      return;
+    }
     const b2 = new B2(this.env);
-    let more = false;
     // One job failing doesn't stop the others. Unfinished work is tried again next time.
     for (const job of [this.closeUploads, this.deleteForever, this.backUp, this.compare]) {
       if (this.requests >= REQUESTS) {
@@ -92,6 +104,15 @@ export class StorageJobs extends DurableObject<StorageEnv> {
     }
     await this.warnIfLate().catch(logProblem);
     if (more) await this.storage.setAlarm(Date.now() + 1000);
+  }
+
+  private async checkBilling(): Promise<boolean> {
+    const { requests, more, problems } = await reconcile(this.env);
+    this.requests += requests;
+    if (problems.length) {
+      await this.tellAdmins("admin_billing_problem", "Some subscriptions need looking at", `${problems.join(". ")}. See subscription-recovery.md.`);
+    }
+    return more;
   }
 
   /** Expired sessions and codes don't work any more, but still hold IP addresses. */
@@ -275,7 +296,7 @@ export class StorageJobs extends DurableObject<StorageEnv> {
       if (results.length < ROWS_PER_READ) [tables, row] = [tables.slice(1), 0];
     }
     const done = !tables.length;
-    if (done) lines.push(...triggers.map(({ sql }) => `${sql};`), `-- End of backup ${backup.name}`);
+    if (done) lines.push(ASK_SQUARE_AGAIN, ...triggers.map(({ sql }) => `${sql};`), `-- End of backup ${backup.name}`);
 
     const zipped = new Response(new Blob([lines.join("\n") + "\n"]).stream().pipeThrough(new CompressionStream("gzip")));
     const data = new Uint8Array(await zipped.arrayBuffer());

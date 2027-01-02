@@ -38,6 +38,10 @@ EMAIL (the code is finished and uses Mailjet: free, 200 emails a day, no card)
     Follow https://github.com/isthistaken3/Kivero/blob/main/email-setup.md
     It adds three secrets to "storage": MAILJET_API_KEY, MAILJET_SECRET_KEY and EMAIL_FROM.
 
+PAID STORAGE (Square, in test mode)
+[ ] Follow https://github.com/isthistaken3/Kivero/blob/main/square-setup.md
+    The Sandbox checks there haven't been run yet. Don't turn on production before they pass.
+
 EVERY WEEK, ONCE FILE STORAGE IS ON
 [ ] Download the latest database backup from the Administrator section of the Settings page. Keep it somewhere private.
 [ ] Check there that the daily check says 0 missing and 0 unexplained, and that no backup is late.

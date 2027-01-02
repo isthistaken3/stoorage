@@ -39,6 +39,12 @@ This replaces the live database, so ask for help if you're unsure:
 npx wrangler d1 time-travel restore stoorage --timestamp="2027-01-15T09:00:00Z"
 ```
 
+If anyone has a subscription, run this straight afterwards, so that an old answer from Square isn't believed:
+
+```
+npx wrangler d1 execute stoorage --remote --command "UPDATE subscriptions SET verified_until = NULL, synced_at = NULL, last_attempt_at = NULL"
+```
+
 Then choose **Check storage now**. Files uploaded after that time show up as unexplained, because the
 database has forgotten them. Files deleted forever after that time show up as missing.
 
@@ -52,6 +58,7 @@ database has forgotten them. Files deleted forever after that time show up as mi
 4. Create the tables: `npx wrangler d1 migrations apply stoorage-restored --remote`
 5. Load it: `npx wrangler d1 execute stoorage-restored --remote --file backup.sql`
 6. Commit and push `wrangler.jsonc`. Everyone has to sign in again.
+   Paid storage pauses until Square has confirmed it again, which starts by itself. See `subscription-recovery.md`.
 7. Choose **Check storage now**. Keep the old database until everything looks right.
 
 Files uploaded after the backup was made show up as unexplained. In Backblaze, their names start with `u/`

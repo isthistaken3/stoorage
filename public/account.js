@@ -103,6 +103,10 @@ const refresh = async () => {
   document.querySelector('[data-user="name"]').textContent = user.name;
   document.querySelector('[data-user="email"]').textContent = user.email;
   document.querySelector('[data-user="storage"]').textContent = formatBytes(user.storageLimitBytes);
+  // That's the free allowance. The server works out the real one, which includes a subscription.
+  fetch("/api/billing").then((response) => (response.ok ? response.json() : null)).then((billing) => {
+    if (billing && signedInUser === user) document.querySelector('[data-user="storage"]').textContent = formatBytes(billing.storage.limit);
+  }).catch(() => {});
   show("account");
   const [accounts, passkeyCount] = await Promise.all([api("/list-accounts"), showPasskeys()]);
   document.getElementById("one-way-in").hidden = accounts.length + Math.min(passkeyCount, 1) > 1;

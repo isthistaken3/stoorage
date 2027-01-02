@@ -178,7 +178,7 @@ const drawAdmin = async (inside) => {
     el("ul", { className: "admin-list" }, ...users.map((person) => {
       const input = el("input", { type: "number", min: 0, max: 9.5, step: "any", required: true, value: person.limit / 1e9, ariaLabel: `Allowance in GB for ${person.email}` });
       const form = el("form", {}, input, el("span", { textContent: "GB" }), el("button", { type: "submit", className: "link-button", textContent: "Save" }));
-      return el("li", {}, el("div", {}, el("strong", { textContent: person.email }), el("span", { textContent: `${formatBytes(person.used)}, ${plural(person.files, "file")}` })),
+      return el("li", {}, el("div", {}, el("strong", { textContent: person.email }), el("span", { textContent: `${formatBytes(person.used)}, ${plural(person.files, "file")}${person.paid ? `, pays for ${formatBytes(person.paid)}` : ""}` })),
         save(form, () => api("PATCH", `admin/users/${person.id}`, { limitBytes: gigabytes(input) })));
     })),
     el("h3", { textContent: "Feedback" }), feedbackList(feedback, "Nobody has sent any feedback yet."));

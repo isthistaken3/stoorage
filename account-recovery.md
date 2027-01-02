@@ -78,6 +78,8 @@ Their files stay where they are. To unlock it, set `account_status` back to `'ac
 
 - The website has no "delete my account" button, and that request is turned off in the sign-in system.
 - The database refuses to delete a row from `users` while that person still has rows in `files`.
+- It also refuses if they ever subscribed, because payment records have to be kept. Cancel their subscription in
+  Square first, or it keeps charging them. Then empty the personal details in their `users` row instead.
 - The only things ever removed from Backblaze are canceled uploads, old backups, and files or older versions
   that someone deleted forever or that were deleted or replaced more than 30 days ago.
 
