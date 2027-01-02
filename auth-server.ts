@@ -26,13 +26,17 @@ interface Result<T> {
   meta: { changes: number };
 }
 
-/** Everything except DB is optional, and is added as a Secret in the Cloudflare dashboard. */
+/** The part of Cloudflare's Email Sending that this project uses. It throws if the email isn't accepted. */
+interface EmailSender {
+  send(email: { to: string; from: { email: string; name: string }; subject: string; text: string }): Promise<{ messageId: string }>;
+}
+
+/** Everything except DB is optional. All but EMAIL are added as Secrets in the Cloudflare dashboard. */
 export interface AuthEnv {
   DB: Database;
-  /** Mailjet, which sends the emails. See email-setup.md. */
-  MAILJET_API_KEY?: string;
-  MAILJET_SECRET_KEY?: string;
-  /** The sender address. Mailjet must have confirmed it. */
+  /** Cloudflare Email Sending. It needs the Workers Paid plan and a domain, so it isn't connected yet. See email-setup.md. */
+  EMAIL?: EmailSender;
+  /** The sender address. Its domain must be set up in Cloudflare Email Sending. */
   EMAIL_FROM?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -42,7 +46,7 @@ export interface AuthEnv {
 
 export const isLocal = (url: URL): boolean => url.hostname === "localhost" || url.hostname === "127.0.0.1";
 
-const isEmailReady = (env: AuthEnv): boolean => Boolean(env.MAILJET_API_KEY && env.MAILJET_SECRET_KEY && env.EMAIL_FROM);
+const isEmailReady = (env: AuthEnv): boolean => Boolean(env.EMAIL && env.EMAIL_FROM);
 
 /** Which ways of signing in are set up. Passkeys always work, for accounts that have one. */
 export const authMethods = (env: AuthEnv, url: URL) => ({
@@ -54,7 +58,7 @@ export const authMethods = (env: AuthEnv, url: URL) => ({
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const MAX_EMAILS_PER_HOUR = 5; // For each email address, so nobody's inbox can be flooded.
-const MAX_EMAILS_PER_DAY = 190; // Mailjet's free plan stops at 200.
+const MAX_EMAILS_PER_DAY = 95; // Stays within the 3,000 a month that the Workers Paid plan includes.
 const MAX_PASSWORDS = 10; // Wrong passwords for one account in 15 minutes, from any number of places.
 /** Email requests all take at least this long, so their speed doesn't reveal who has an account. */
 const EMAIL_REPLY_TIME = 1_200;
@@ -183,28 +187,12 @@ export class AuthServer extends DurableObject<AuthEnv> {
 
     const { subject, text } = EMAILS[type];
     try {
-      const response = await fetch("https://api.mailjet.com/v3.1/send", {
-        method: "POST",
-        headers: {
-          Authorization: `Basic ${btoa(`${this.env.MAILJET_API_KEY}:${this.env.MAILJET_SECRET_KEY}`)}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          Messages: [{
-            From: { Name: "Kivero Storage", Email: this.env.EMAIL_FROM },
-            To: [{ Email: email }],
-            Subject: subject,
-            TextPart: text(code),
-            TrackOpens: "disabled",
-            TrackClicks: "disabled",
-          }],
-        }),
-        signal: AbortSignal.timeout(10_000),
+      await this.env.EMAIL!.send({
+        to: email,
+        from: { email: this.env.EMAIL_FROM!, name: "Kivero Storage" },
+        subject,
+        text: text(code),
       });
-      // Mailjet also reports on each message separately, so a good status code alone isn't enough.
-      const reply = await response.text();
-      const sent = response.ok && JSON.parse(reply).Messages?.[0]?.Status === "success";
-      if (!sent) throw new Error(`Mailjet replied ${response.status}: ${reply.slice(0, 500)}`);
     } catch (error) {
       console.error("Sending an email failed:", error);
       fail(503, "The email couldn't be sent. Please try again in a few minutes.");

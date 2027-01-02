@@ -31,7 +31,7 @@ Use files you don't mind losing.
 
 - [ ] Sign in with Microsoft once, and ask a friend to sign in with Google.
 - [ ] Add a passkey to your own administrator account as a second way in.
-- [ ] Turn on email (`email-setup.md`), then test sign-up, "Forgot your password?" and changing your password. Codes have 8 digits.
+- [ ] Only if enough people ask for it: turn on email (`email-setup.md`), then test sign-up, "Forgot your password?" and changing your password. Codes have 8 digits.
       Until then, someone who only uses Google or Microsoft and loses that account needs your help.
 
 ## 4. Before the public
@@ -44,7 +44,9 @@ Use files you don't mind losing.
 ## 5. Before charging real money
 
 - [ ] Do everything in `square-setup.md` in the Sandbox first, including the renewal check a day later.
-- [ ] Raise the 9.5 GB limit for the whole service. Until then, plans above it can't be sold.
+- [ ] Be ready to make room the same day someone pays: see "Making room after a sale" in `backblaze-setup.md`. Until then, they can't
+      use more than what's left of 9.5 GB.
+- [ ] Don't publish the $1 offer on the home page before people can buy it (`SQUARE_ENVIRONMENT` is `production`).
 
 ## Every week
 

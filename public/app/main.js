@@ -152,8 +152,9 @@ const adminSetting = () => {
 };
 
 const gigabytes = (input) => Math.round(Number(input.value) * 1e9);
+/** Up to the most that the database accepts: 1,000 TB. */
 const numberField = (name, label, bytes) => el("label", { className: "field" }, el("span", { className: "field-label", textContent: label }),
-  el("input", { type: "number", name, min: 0, max: 9.5, step: "any", required: true, value: bytes / 1e9 }));
+  el("input", { type: "number", name, min: 0, max: 1e6, step: "any", required: true, value: bytes / 1e9 }));
 
 const drawAdmin = async (inside) => {
   const [{ totals, users }, { feedback }] = await Promise.all([api("GET", "admin/storage"), api("GET", "admin/feedback")]);

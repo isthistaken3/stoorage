@@ -6,10 +6,9 @@ import { FREE, GB, start } from "./harness";
 const bought = async (options = {}) => {
   const site = start(options);
   const user = site.addUser("ann");
-  const plan = site.addPlan(100);
-  assert.equal((await site.buy(user, plan)).status, 200);
+  assert.equal((await site.buy(user, 100)).status, 200);
   const subscription = [...site.square.subscriptions.values()][0];
-  return { site, user, plan, square: site.square, subscription, invoice: site.square.invoices.get(subscription.invoice_ids[0]), payment: [...site.square.payments.values()][0] };
+  return { site, user, square: site.square, subscription, invoice: site.square.invoices.get(subscription.invoice_ids[0]), payment: [...site.square.payments.values()][0] };
 };
 const TB10 = 10_000 * GB;
 
@@ -156,37 +155,41 @@ test("17b. an expired subscriber with every stale field left behind gets nothing
 });
 
 test("18. nothing in a request can claim more storage", async () => {
-  const { site, user, plan } = await bought();
+  const { site, user } = await bought();
   const other = site.addUser("bob");
-  const claims = { storageBytes: TB10, limitBytes: TB10, paid_bytes: TB10, subscriptionStatus: "ACTIVE", planId: plan, price: 1 };
+  const claims = { storageBytes: TB10, limitBytes: TB10, paid_bytes: TB10, subscriptionStatus: "ACTIVE", planId: "10000-monthly", price: 1, priceAmount: 1 };
   assert.equal(await site.upload(other, 3 * GB, claims), "user_full");
   assert.equal(await site.upload(user, 101 * GB, claims), "user_full");
   assert.equal((await site.request("PATCH", `/api/admin/users/${other}`, other, { limitBytes: 9 * GB })).status, 404);
   assert.equal((await site.request("GET", "/api/billing/admin", other)).status, 404);
   const attempt = site.state(user).id; // Somebody else's checkout.
-  assert.equal((await site.buy(other, plan, { attemptId: attempt })).status, 404);
-  assert.equal((await site.buy(other, "no-such-plan", { ...claims, planId: "no-such-plan" })).body.code, "plan_not_found");
+  assert.equal((await site.buy(other, 100, { attemptId: attempt })).status, 404);
+  // A price that isn't the server's own, or a size that isn't for sale, is refused before anything reaches Square.
+  const before = site.square.calls.length;
+  for (const priceCents of [1, 156, 158, "157", 157.5, null, undefined]) assert.equal((await site.buy(other, 100, { priceCents })).body.code, "price_changed");
+  assert.equal((await site.buy(other, 100, { storageGb: 1500 })).body.code, "price_changed"); // 1.5 TB for the price of 100 GB.
+  for (const storageGb of [49, 1501, 50.5, "100", -100, null, undefined, [100], 1e300]) assert.equal((await site.buy(other, 100, { storageGb })).body.code, "bad_size");
+  assert.equal(site.square.calls.length, before);
   assert.equal(site.limit(other), FREE);
   // A claimed price or size changes nothing about what's charged and given.
-  await site.buy(other, plan, { ...claims, cardToken: "ok" });
+  await site.buy(other, 100, { ...claims, cardToken: "ok" });
   assert.equal(site.limit(other), 100 * GB);
-  assert.equal([...site.square.payments.values()].at(-1).amount_money.amount, 500);
+  assert.equal([...site.square.payments.values()].at(-1).amount_money.amount, 157);
 });
 
 test("20. the browser closes, and even Square's reply is lost: the payment still counts, once", async () => {
   for (const how of ["notice", "check", "again"]) {
     const site = start();
     const user = site.addUser("ann");
-    const plan = site.addPlan(100);
     site.square.mode = "silent";
     const attemptId = randomUUID();
-    assert.equal((await site.buy(user, plan, { attemptId })).body.code, "payment_unconfirmed");
+    assert.equal((await site.buy(user, 100, { attemptId })).body.code, "payment_unconfirmed");
     assert.equal(site.limit(user), FREE);
     site.square.mode = "up";
     site.travel("2027-01-01T12:15:00Z");
     if (how === "notice") await site.deliver(site.notice("invoice.payment_made", "invoice", [...site.square.invoices.values()][0]));
     else if (how === "check") await site.check();
-    else await site.buy(user, plan, { attemptId });
+    else await site.buy(user, 100, { attemptId });
     if (how === "check") { site.travel("2027-01-01T12:45:00Z"); await site.check(); }
     assert.equal(site.limit(user), 100 * GB, how);
     assert.equal(site.square.payments.size, 1, how);
@@ -197,10 +200,9 @@ test("20. the browser closes, and even Square's reply is lost: the payment still
 test("two checkouts at the same moment start one subscription", async () => {
   const site = start();
   const user = site.addUser("ann");
-  const plan = site.addPlan(100);
-  await Promise.all([site.buy(user, plan), site.buy(user, plan), site.buy(user, plan)]);
+  await Promise.all([site.buy(user, 100), site.buy(user, 100), site.buy(user, 100)]);
   assert.ok(site.square.subscriptions.size <= 1);
-  await site.buy(user, plan);
+  await site.buy(user, 100);
   assert.equal(site.square.subscriptions.size, 1);
   assert.equal(site.square.payments.size, 1);
 });
@@ -208,10 +210,9 @@ test("two checkouts at the same moment start one subscription", async () => {
 test("a declined card gives nothing and can be tried again", async () => {
   const site = start();
   const user = site.addUser("ann");
-  const plan = site.addPlan(100);
-  assert.equal((await site.buy(user, plan, { cardToken: "declined" })).body.code, "card_refused");
+  assert.equal((await site.buy(user, 100, { cardToken: "declined" })).body.code, "card_refused");
   assert.equal(site.limit(user), FREE);
-  assert.equal((await site.buy(user, plan)).status, 200);
+  assert.equal((await site.buy(user, 100)).status, 200);
 });
 
 test("anything at Square that differs from what was bought stops it and is reported", async () => {
@@ -222,7 +223,7 @@ test("anything at Square that differs from what was bought stops it and is repor
     ["different_storage", ({ subscription }) => { subscription.source = { name: "Kivero Storage (1000 bytes)" }; }],
     ["unknown_status", ({ subscription }) => { subscription.status = "BRAND_NEW"; }],
     ["bill_of_someone_else", ({ invoice }) => { invoice.subscription_id = "another"; }],
-    ["payment_does_not_match", ({ payment }) => { payment.amount_money.amount = 499; }],
+    ["payment_does_not_match", ({ payment }) => { payment.amount_money.amount = 156; }],
     ["payment_does_not_match", ({ payment }) => { payment.amount_money.currency = "JPY"; }],
     ["payment_does_not_match", ({ payment }) => { payment.status = "PENDING"; }],
     ["payment_does_not_match", ({ payment }) => { payment.status = "SOMETHING_NEW"; }],

@@ -102,6 +102,13 @@ minute and reload. Use files you don't mind losing.
 If uploads fail, open the Worker's **Logs** in Cloudflare. `InvalidAccessKeyId` or
 `SignatureDoesNotMatch` means a secret is wrong. `AccessDenied` usually means the key can't use the bucket.
 
+## Making room after a sale
+
+Everything stops at 9.5 GB until you do this, including for someone who has paid for more.
+
+1. In Backblaze, add a payment method, then raise the storage cap under **Caps & Alerts**. Keep a cap, a little above what you've sold.
+2. On the Settings page, open the administrator tools. Raise **Stop uploads (GB)** to less than Backblaze's cap, then the two warnings.
+
 ## 7. Optional: send large files straight to Backblaze
 
 Files over 16 MB try to go straight from the browser to Backblaze. That needs your permission on the

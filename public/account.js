@@ -4,6 +4,9 @@ const statusBox = document.getElementById("account-status");
 const passkeyList = document.getElementById("passkeys");
 const canUsePasskeys = Boolean(window.PublicKeyCredential?.parseCreationOptionsFromJSON);
 
+/** Someone who came from the subscription page goes back there once they've logged in. */
+const AFTER_LOGIN = new URLSearchParams(location.search).get("next") === "billing" ? "/billing" : null;
+
 let methods = {};
 let signedInUser = null;
 // Kept only in this page's memory while a code is being entered.
@@ -99,6 +102,10 @@ const refresh = async () => {
     else show(creating && methods.email ? "sign-up" : "sign-in");
     return;
   }
+  if (AFTER_LOGIN) {
+    location.replace(AFTER_LOGIN);
+    return;
+  }
   const user = signedInUser;
   document.querySelector('[data-user="name"]').textContent = user.name;
   document.querySelector('[data-user="email"]').textContent = user.email;
@@ -128,7 +135,7 @@ const refresh = async () => {
 };
 
 const goToProvider = async (path, provider) => {
-  const { url } = await api(path, { provider, callbackURL: "/account", errorCallbackURL: "/account" });
+  const { url } = await api(path, { provider, callbackURL: AFTER_LOGIN ?? "/account", errorCallbackURL: "/account" });
   location.assign(url);
 };
 
@@ -293,6 +300,7 @@ run(null, async () => {
   for (const element of document.querySelectorAll("[data-needs]")) {
     element.hidden = !(element.dataset.needs === "passkey" ? canUsePasskeys : methods[element.dataset.needs]);
   }
+  document.getElementById("email-soon").hidden = Boolean(methods.email);
   explainNewAccounts();
   await refresh();
 

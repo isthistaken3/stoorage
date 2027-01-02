@@ -19,29 +19,31 @@ node square-sandbox.mjs
 ```
 
 It creates plan variations in the Sandbox, then tests paying, canceling and refunding. Every line should say `ok`. It
-prints the two variation IDs for step 3, and a command to run **the next day** that checks a real renewal. Don't skip that.
+prints the variation ID for step 3, and a command to run **the next day** that checks a real renewal. Don't skip that.
 
 If a line says `FAIL`, stop. Something at Square is different from what the code expects.
 
-## 3. Add plans
+## 3. Turn on buying
 
-Prices aren't in the code. Each row is one plan: a size in bytes, `monthly` or `annual`, and a price in cents. These prices
-are only examples:
+Put the variation ID from step 2 in `.dev.vars` as `SQUARE_MONTHLY_VARIATION_ID`, and in `wrangler.jsonc` for the live site.
+While it's `XXXXXXXX`, nobody can buy storage.
+
+There are no plans to add. People choose any whole number of GB from 50 to 1,500, and `public/pricing.js` works out the price:
 
 ```
-npx wrangler d1 execute stoorage --local --command "INSERT INTO subscription_plans (id, environment, storage_bytes, billing_frequency, price_amount, square_plan_variation_id, is_available) VALUES ('sandbox-5gb-monthly-v1', 'sandbox', 5000000000, 'monthly', 100, 'MONTHLY-VARIATION-ID', 1)"
+dollars a month = 1 + 6.99 x ((GB - 50) / 950) ^ 0.85
 ```
 
-- Use `--remote` instead of `--local` for the live site.
-- Many plans can share one variation, because the price is sent with each subscription. The variation only decides
-  monthly or annual.
-- A plan's size and price can't be changed, because it's the record of what people bought. To change a price, set
-  `is_available = 0` on the old plan and add a new one. Existing subscribers keep theirs.
-- For custom sizes later, add a row for the size someone asks for. Nothing else has to change.
+- Every subscription uses the same variation. Its exact price is sent with it (`price_override_money`).
+- The most that's sold is 1.5 TB (`MAX_GB`). Above that, people are asked to get in touch. Full accounts over about 1.54 TB cost
+  more to store than they pay.
+- Square doesn't allow subscriptions under $1, so the price can't start lower than that.
+- To change prices, change the formula and its tests. Existing subscribers keep the price they agreed to.
+- Each size and price that's been sold is a row in `subscription_plans`. It's made by the checkout. Don't edit or delete it.
 
-**Nobody can buy a plan bigger than 9.5 GB yet.** That's the limit for the whole service (`storage_totals.limit_bytes`). It's
-fixed in `migrations/0003_add_file_storage.sql` and `MAX_TOTAL_BYTES` in `storage.ts`, to stay inside Backblaze's free 10 GB.
-Selling 50 GB needs a paid Backblaze plan, and a new migration that raises it.
+**Selling doesn't wait for space.** The whole service stops uploads at 9.5 GB until you raise that. Checkout works anyway,
+and tells buyers that big uploads may have to wait. After the first payment, administrators get a notice in their files. Then
+follow "Making room after a sale" in `backblaze-setup.md` straight away, because someone has paid for space they can't use yet.
 
 ## 4. Save the secrets in Cloudflare
 
@@ -86,6 +88,7 @@ While Square is in Sandbox, only administrators can subscribe on the live site. 
 - [ ] Subscribe with card `4111 1111 1111 1111`, any future date, any CVV and postal code. Your allowance goes up within seconds.
 - [ ] `/api/billing/admin` shows the subscription with `"agrees": true`, and nothing under `waitingNotices`.
 - [ ] Square's webhook log shows `200` for each event.
+- [ ] Choose **Get more storage** and change to 100 GB. Square shows the old subscription ending and one new one.
 - [ ] Cancel. The allowance stays until the date shown. Choose **Keep my subscription**.
 - [ ] Refund the payment in the Sandbox seller dashboard. The allowance goes back to 2 GB.
 - [ ] Subscribe again, close the tab straight after choosing **Subscribe**, and check that it still worked.
@@ -101,7 +104,7 @@ Square's documentation doesn't say how often it retries a failed renewal. The ru
 Only when everything above passes, including the renewal:
 
 1. In **Production**, create the plan and variations, and a webhook subscription with the same events.
-2. Add plans with `environment = 'production'`.
+2. Set `SQUARE_MONTHLY_VARIATION_ID` in `wrangler.jsonc` to the production monthly variation.
 3. Replace all four secrets with the production ones. Until step 4, payments are off, because the two don't match.
 4. Set `SQUARE_ENVIRONMENT` to `production` and push. Sandbox subscriptions stop giving storage at once.
-5. Buy the cheapest plan with a real card, check `/api/billing/admin`, then refund it in Square.
+5. Buy 50 GB with a real card, check `/api/billing/admin`, then refund it in Square.

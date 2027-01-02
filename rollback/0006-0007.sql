@@ -46,4 +46,5 @@ BEGIN
   END;
 END;
 
-DELETE FROM d1_migrations WHERE name IN ('0006_add_subscriptions.sql', '0007_verify_subscriptions.sql');
+-- 0008 is included because it adds to these tables. Its change to storage_totals stays, and doesn't mind being made again.
+DELETE FROM d1_migrations WHERE name IN ('0006_add_subscriptions.sql', '0007_verify_subscriptions.sql', '0008_custom_sizes.sql');

@@ -64,6 +64,8 @@
   "vars": {
     // "sandbox" is for testing with pretend cards. "production" charges real money.
     "SQUARE_ENVIRONMENT": "sandbox",
+    // The monthly plan variation from square-sandbox.mjs, or from production later. While it's X's, nobody can buy storage.
+    "SQUARE_MONTHLY_VARIATION_ID": "XXXXXXXX",
     // Exactly the address registered in Square's Developer Console.
     "SQUARE_WEBHOOK_URL": "https://storage.kivero.workers.dev/api/billing/webhook",
     // Whole days that paid storage lasts after the last paid day, when a renewal fails. 0 to 30.

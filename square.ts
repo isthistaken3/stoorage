@@ -10,6 +10,8 @@ export interface SquareEnv {
   SQUARE_ACCESS_TOKEN?: string;
   SQUARE_APPLICATION_ID?: string;
   SQUARE_LOCATION_ID?: string;
+  /** The monthly plan variation that every subscription uses. Each one's own price is sent with it. */
+  SQUARE_MONTHLY_VARIATION_ID?: string;
   SQUARE_WEBHOOK_SIGNATURE_KEY?: string;
   /** Exactly as typed into Square's Developer Console, because it's part of the signature. */
   SQUARE_WEBHOOK_URL?: string;
@@ -39,6 +41,9 @@ export function squareConfig(env: SquareEnv) {
   if (applicationId.startsWith("sandbox-") !== (environment === "sandbox")) return null;
   return { environment, accessToken, applicationId, locationId };
 }
+
+/** Empty until it's filled in, and then nothing can be bought. Existing subscriptions don't need it. */
+export const monthlyVariation = (env: SquareEnv): string => filled(env.SQUARE_MONTHLY_VARIATION_ID);
 
 export interface Money { amount: number; currency: string }
 export interface SquareSubscription {

@@ -15,7 +15,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Database } from "./auth-server";
 import { B2, B2Error, isB2Ready } from "./b2";
 import { reconcile } from "./billing-sync";
-import { audit, finishUpload, KEEP_DELETED_DAYS, markPurged, MAX_TOTAL_BYTES, SENDING_TIME, type Reservation, type StorageEnv } from "./storage";
+import { audit, finishUpload, KEEP_DELETED_DAYS, markPurged, MAX_FREE_BYTES, SENDING_TIME, type Reservation, type StorageEnv } from "./storage";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -300,9 +300,9 @@ export class StorageJobs extends DurableObject<StorageEnv> {
 
     const zipped = new Response(new Blob([lines.join("\n") + "\n"]).stream().pipeThrough(new CompressionStream("gzip")));
     const data = new Uint8Array(await zipped.arrayBuffer());
-    // Backups count towards the 9.5 GB as well. If one doesn't fit, it isn't made.
+    // Backups count towards the service's limit as well, or 9.5 GB if it's been set lower. If one doesn't fit, it isn't made.
     const room = await this.db.prepare(
-      `UPDATE storage_totals SET unaccounted_bytes = unaccounted_bytes + ?1 WHERE id = 1 AND used_bytes + reserved_bytes + unaccounted_bytes + ?1 <= ${MAX_TOTAL_BYTES}`,
+      `UPDATE storage_totals SET unaccounted_bytes = unaccounted_bytes + ?1 WHERE id = 1 AND used_bytes + reserved_bytes + unaccounted_bytes + ?1 <= max(limit_bytes, ${MAX_FREE_BYTES})`,
     ).bind(data.length).run();
     if (!room.meta.changes) throw new Error("There's no room for a database backup");
     this.requests += 1;

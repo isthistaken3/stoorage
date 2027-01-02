@@ -4,7 +4,7 @@ Last updated: January 1, 2027
 GUIDES (each one lists the steps for you to do)
   Checklist before launch:   https://github.com/isthistaken3/Kivero/blob/main/launch-checklist.md
   Backblaze setup:           https://github.com/isthistaken3/Kivero/blob/main/backblaze-setup.md
-  Email setup (Mailjet):     https://github.com/isthistaken3/Kivero/blob/main/email-setup.md
+  Email setup (Cloudflare):  https://github.com/isthistaken3/Kivero/blob/main/email-setup.md
   Microsoft sign-in setup:   https://github.com/isthistaken3/Kivero/blob/main/microsoft-setup.md
   Google sign-in setup:      https://github.com/isthistaken3/Kivero/blob/main/google-setup.md
   Recovering an account:     https://github.com/isthistaken3/Kivero/blob/main/account-recovery.md
@@ -33,14 +33,16 @@ NOW
     If something goes wrong, see https://github.com/isthistaken3/Kivero/blob/main/microsoft-setup.md
 [ ] Look around the new file pages at https://storage.kivero.workers.dev/files/home
 
-EMAIL (the code is finished and uses Mailjet: free, 200 emails a day, no card)
-[ ] Turn on email sign-up, passwords and password resets. Until then, they all stay off.
+EMAIL (the code is finished and uses Cloudflare: needs the Workers Paid plan and your own domain)
+[ ] Count the emails with the subject "Storage: I want email sign-in". The login page asks people to send them.
+[ ] If enough people ask, turn on email sign-up, passwords and password resets. Until then, they all stay off.
     Follow https://github.com/isthistaken3/Kivero/blob/main/email-setup.md
-    It adds three secrets to "storage": MAILJET_API_KEY, MAILJET_SECRET_KEY and EMAIL_FROM.
 
 PAID STORAGE (Square, in test mode)
 [ ] Follow https://github.com/isthistaken3/Kivero/blob/main/square-setup.md
     The Sandbox checks there haven't been run yet. Don't turn on production before they pass.
+[ ] The home page now offers 50 GB for $1 a month. Don't push it before people can buy it.
+[ ] When someone pays, make room the same day: "Making room after a sale" in backblaze-setup.md.
 
 EVERY WEEK, ONCE FILE STORAGE IS ON
 [ ] Download the latest database backup from the Administrator section of the Settings page. Keep it somewhere private.

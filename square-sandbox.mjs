@@ -35,7 +35,8 @@ const until = async (read, done, tries = 12) => {
   }
   return found;
 };
-const PRICE = { amount: 500, currency: "USD" };
+const PRICE = { amount: 100, currency: "USD" }; // 50 GB. Also the least that Square allows for a subscription.
+const LIST_PRICE = { amount: 500, currency: "USD" }; // The plan's own. Every subscription replaces it with its own price.
 const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** The same path that billing-sync.ts follows. */
@@ -66,13 +67,13 @@ if (process.argv[2] === "renewal") {
   const plan = { type: "SUBSCRIPTION_PLAN", id: "#plan", subscription_plan_data: { name: "Kivero Storage (Sandbox)" } };
   const { catalog_object: savedPlan } = await call("POST", "catalog/object", { idempotency_key: randomUUID(), object: plan });
   const variations = {};
-  for (const cadence of ["MONTHLY", "ANNUAL", "DAILY"]) {
+  for (const cadence of ["MONTHLY", "DAILY"]) {
     variations[cadence] = (await call("POST", "catalog/object", { idempotency_key: randomUUID(), object: {
       type: "SUBSCRIPTION_PLAN_VARIATION", id: "#variation", subscription_plan_variation_data: {
-        name: `Kivero Storage ${cadence.toLowerCase()}`, subscription_plan_id: savedPlan.id, phases: [{ cadence, ordinal: 0, pricing: { type: "STATIC", price_money: PRICE } }] },
+        name: `Kivero Storage ${cadence.toLowerCase()}`, subscription_plan_id: savedPlan.id, phases: [{ cadence, ordinal: 0, pricing: { type: "STATIC", price_money: LIST_PRICE } }] },
     } })).catalog_object.id;
   }
-  console.log("Plan variations, for subscription_plans.square_plan_variation_id:", { monthly: variations.MONTHLY, annual: variations.ANNUAL }, "\n");
+  console.log(`For .dev.vars, and for wrangler.jsonc while the live site is in test mode:\n  SQUARE_MONTHLY_VARIATION_ID="${variations.MONTHLY}"\n`);
 
   const { customer } = await call("POST", "customers", { idempotency_key: randomUUID(), given_name: "Sandbox test", email_address: "sandbox-test@example.com", reference_id: randomUUID() });
   const { card } = await call("POST", "cards", { idempotency_key: randomUUID(), source_id: "cnon:card-nonce-ok", card: { customer_id: customer.id } });

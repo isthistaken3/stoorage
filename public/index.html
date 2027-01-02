@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Kivero Storage is an independent cloud storage service. Upload, organize and open your files from any browser, with 2 GB of storage at no cost.">
+  <meta name="description" content="Kivero Storage is an independent cloud storage service. Get 50 GB for $1 a month, choose any size up to 1.5 TB, or start with 2 GB at no cost.">
   <link rel="canonical" href="https://storage.kivero.workers.dev/">
   <meta name="theme-color" content="#0f1113">
   <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <title>Kivero Storage | Free, independent cloud storage</title>
+  <title>Kivero Storage | 50 GB of cloud storage for $1/month</title>
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Kivero Storage">
   <meta name="google-site-verification" content="9ql5iMVqrgmIM2_fWheJY_C_FPCDU7h5wJEw7b-90zo" />
-  <meta property="og:title" content="Kivero Storage | Free, independent cloud storage">
-  <meta property="og:description" content="Kivero Storage is an independent cloud storage service. Upload, organize and open your files from any browser, with 2 GB of storage at no cost.">
+  <meta property="og:title" content="Kivero Storage | 50 GB of cloud storage for $1/month">
+  <meta property="og:description" content="Kivero Storage is an independent cloud storage service. Get 50 GB for $1 a month, choose any size up to 1.5 TB, or start with 2 GB at no cost.">
   <meta property="og:url" content="https://storage.kivero.workers.dev/">
   <meta property="og:image" content="https://storage.kivero.workers.dev/social-card.png">
   <meta property="og:image:width" content="1200">
@@ -47,17 +47,32 @@
         "@id": "https://storage.kivero.workers.dev/#app",
         "name": "Kivero Storage",
         "url": "https://storage.kivero.workers.dev/",
-        "description": "Kivero Storage is an independent cloud storage service. Upload, organize and open your files from any browser, with 2 GB of storage at no cost.",
+        "description": "Kivero Storage is an independent cloud storage service. Get 50 GB for $1 a month, choose any size up to 1.5 TB, or start with 2 GB at no cost.",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript",
         "image": "https://storage.kivero.workers.dev/social-card.png",
-        "offers": {
-          "@type": "Offer",
-          "name": "Free account: 2 GB",
-          "price": "0",
-          "priceCurrency": "USD"
-        },
+        "offers": [
+          {
+            "@type": "Offer",
+            "name": "Free account: 2 GB",
+            "price": "0",
+            "priceCurrency": "USD"
+          },
+          {
+            "@type": "Offer",
+            "name": "50 GB, billed monthly",
+            "price": "1.00",
+            "priceCurrency": "USD",
+            "url": "https://storage.kivero.workers.dev/billing",
+            "priceSpecification": {
+              "@type": "UnitPriceSpecification",
+              "price": "1.00",
+              "priceCurrency": "USD",
+              "billingDuration": "P1M"
+            }
+          }
+        ],
         "publisher": {
           "@id": "https://storage.kivero.workers.dev/#organization"
         }
@@ -103,16 +118,15 @@
   <main>
     <section class="hero container" id="top">
       <div class="hero-copy">
-        <span class="eyebrow">Available now</span>
-        <h1>Cloud storage,<br><span>built independently.</span></h1>
-        <p>Storage keeps your files together in one private place. Upload them from a browser, sort them into folders, and open or download them from any device you log in on.</p>
-        <div class="actions" data-for="logged-out"><a class="button button-primary" href="/account#sign-up">Create a free account <span>→</span></a><a class="text-link" href="#features">See what's included <span>↓</span></a></div>
-        <div class="actions" data-for="logged-in"><a class="button button-primary" href="/files/home">Open your files <span>→</span></a><a class="text-link" href="#features">See what's included <span>↓</span></a></div>
-        <p class="hero-note">2 GB of storage at no cost. No payment details needed.</p>
+        <span class="eyebrow">Plans from $1 a month</span>
+        <h1>50 GB of Cloud Storage. <span>Just $1/Month.</span></h1>
+        <p>Get started with affordable cloud storage. Choose exactly how much space you need, with flexible pricing that grows with you.</p>
+        <div class="actions"><a class="button button-primary" href="/billing">Get 50 GB for $1 <span>→</span></a><a class="text-link" href="/account#sign-up" data-for="logged-out">Or start free with 2 GB <span>→</span></a><a class="text-link" href="/files/home" data-for="logged-in">Open your files <span>→</span></a></div>
+        <p class="hero-note">50 GB is $1.00 a month, renewing monthly until you cancel. No credit card required for free accounts.</p>
       </div>
-      <div class="hero-art" role="img" aria-label="Illustration of the file view, showing recent files and storage used"><div class="art-orbit"></div><div class="dashboard"><div class="dash-top"><span class="dash-logo">Storage</span><span class="dash-avatar">S</span></div><div class="dash-heading"><div><small>HOME</small><h2>Your files</h2></div><span class="dash-filter">All files⌄</span></div><div class="dash-callout"><span class="dash-symbol">↑</span><div><strong>1.2 GB of 2 GB used</strong><small>0.8 GB left for new uploads</small></div></div><div class="dash-subhead">Recent files <span>See all →</span></div><div class="dash-file"><span class="file-tile">▤</span><span><strong>Project notes</strong><small>Document · Just now</small></span><span>···</span></div><div class="dash-file"><span class="file-tile blue">▧</span><span><strong>Weekend photos</strong><small>Images · Yesterday</small></span><span>···</span></div><div class="dash-file"><span class="file-tile green">▤</span><span><strong>Lease agreement</strong><small>Document · Monday</small></span><span>···</span></div></div><div class="float-note"><span>✓</span>Deleted files can be restored for 30 days</div></div>
+      <div class="hero-art" role="img" aria-label="Illustration of the file view, showing recent files and storage used"><div class="art-orbit"></div><div class="dashboard"><div class="dash-top"><span class="dash-logo">Storage</span><span class="dash-avatar">S</span></div><div class="dash-heading"><div><small>HOME</small><h2>Your files</h2></div><span class="dash-filter">All files⌄</span></div><div class="dash-callout"><span class="dash-symbol">↑</span><div><strong>12 GB of 50 GB used</strong><small>38 GB left for new uploads</small></div></div><div class="dash-subhead">Recent files <span>See all →</span></div><div class="dash-file"><span class="file-tile">▤</span><span><strong>Project notes</strong><small>Document · Just now</small></span><span>···</span></div><div class="dash-file"><span class="file-tile blue">▧</span><span><strong>Weekend photos</strong><small>Images · Yesterday</small></span><span>···</span></div><div class="dash-file"><span class="file-tile green">▤</span><span><strong>Lease agreement</strong><small>Document · Monday</small></span><span>···</span></div></div><div class="float-note"><span>✓</span>Deleted files can be restored for 30 days</div></div>
     </section>
-    <section class="trust-strip"><div class="container trust-inner"><strong>Every account includes</strong><span>2 GB of storage</span><span>Files only you can open</span><span>A 30-day recycle bin</span><span>Older versions of replaced files</span></div></section>
+    <section class="trust-strip"><div class="container trust-inner"><strong>Every account includes</strong><span>2 GB of free storage</span><span>Files only you can open</span><span>A 30-day recycle bin</span><span>Older versions of replaced files</span></div></section>
     <section class="section container" id="why-kivero-storage">
       <div class="section-heading">
         <span class="section-label">WHY STORAGE</span>
@@ -173,12 +187,14 @@
       <div class="container pricing-inner">
         <div class="section-heading">
           <span class="section-label">PRICING</span>
-          <h2>2 GB of storage.<br><span class="accent">Free.</span></h2>
-          <p>There's one plan, and it doesn't cost anything.</p>
+          <h2>50 GB for $1 a month.<br><span class="accent">Or any size you need.</span></h2>
+          <p>There are no fixed plans. Pick any amount from 50 GB to 1.5 TB and pay for that. Need more? <a class="inline-link" href="/contact" target="_blank" rel="noopener" data-contact="More than 1.5 TB of storage">Contact us</a>.</p>
         </div>
         <div class="content-grid">
-          <article class="plan-card"><span class="plan-status">Available now</span><h3>Free account: 2 GB</h3><p>Includes every feature on this page. The recycle bin and older versions count towards the 2 GB.</p></article>
-          <article class="plan-card"><span class="plan-status">Good to know</span><h3>No paid plans</h3><p>There's nothing to buy or renew, and creating an account doesn't ask for payment details.</p></article>
+          <article class="plan-card plan-featured"><span class="plan-status">Most affordable</span><h3>50 GB: $1.00 a month</h3><p>Renews each month until you cancel. Some other sizes:</p>
+            <dl class="price-list"><div><dt>100 GB</dt><dd>$1.57 a month</dd></div><div><dt>500 GB</dt><dd>$4.70 a month</dd></div><div><dt>1 TB</dt><dd>$7.99 a month</dd></div></dl>
+            <a class="button button-primary" href="/billing">Choose your storage</a></article>
+          <article class="plan-card"><span class="plan-status">No cost</span><h3>Free account: 2 GB</h3><p>Includes every feature on this page, and doesn't ask for payment details. The recycle bin and older versions count towards your storage.</p></article>
         </div>
       </div>
     </section>

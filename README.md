@@ -25,6 +25,7 @@ Everything in the top folder is Kivero Storage:
 | `billing.ts` | Subscriptions: buying, canceling, notices from Square, and what administrators can look up |
 | `billing-sync.ts` | Asks Square what's really been paid, saves it, and repairs differences every hour |
 | `entitlements.ts` | The rules for how long paid storage lasts |
+| `public/pricing.js` | What each size costs. Used by both the server and the page |
 | `square.ts` | The connection to Square |
 | `square-sandbox.mjs` | Checks the real Square Sandbox against what the code expects |
 | `rollback/` | Undoes database changes. See `subscription-recovery.md` |

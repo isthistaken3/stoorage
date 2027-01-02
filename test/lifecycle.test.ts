@@ -5,10 +5,9 @@ import { FREE, GB, start } from "./harness";
 const bought = async (gigabytes = 100, options = {}) => {
   const site = start(options);
   const user = site.addUser("ann");
-  const plan = site.addPlan(gigabytes);
-  const { status, body } = await site.buy(user, plan);
+  const { status, body } = await site.buy(user, gigabytes);
   assert.equal(status, 200, JSON.stringify(body));
-  return { site, user, plan, square: site.square, payment: [...site.square.payments.values()][0], subscription: [...site.square.subscriptions.values()][0] };
+  return { site, user, square: site.square, payment: [...site.square.payments.values()][0], subscription: [...site.square.subscriptions.values()][0] };
 };
 
 test("1. a free account has 2 GB and nothing more", async () => {
@@ -20,31 +19,18 @@ test("1. a free account has 2 GB and nothing more", async () => {
   assert.equal((await site.request("GET", "/api/billing", user)).body.subscription, null);
 });
 
-for (const [number, size] of [[2, 50], [3, 100]]) {
+for (const [number, size, cents] of [[2, 50, 100], [3, 100, 157]]) {
   test(`${number}. buying ${size} GB gives exactly ${size} GB`, async () => {
     const { site, user } = await bought(size);
     assert.equal(site.state(user).state, "active");
     assert.equal(site.limit(user), size * GB);
     assert.equal(await site.upload(user, size * GB), "ok");
     assert.equal(await site.upload(user, size * GB + 1), "user_full");
-    assert.equal(site.one("SELECT count(*) AS n FROM billing_payments WHERE status = 'COMPLETED' AND amount = ?", size * 5).n, 1);
+    assert.equal(site.one("SELECT count(*) AS n FROM billing_payments WHERE status = 'COMPLETED' AND amount = ?", cents).n, 1);
     assert.deepEqual(site.changes(user), [{ a: 2, b: size, source: "checkout", reason: "active" }]);
     assert.equal(site.one("SELECT subscription_status AS s FROM users WHERE id = 'ann'").s, "active");
   });
 }
-
-test("4. an annual subscription lasts a year, as long as Square keeps confirming it", async () => {
-  const site = start();
-  const user = site.addUser("ann");
-  await site.buy(user, site.addPlan(100, "annual", 6000));
-  assert.equal(site.state(user).paid_through_date, "2027-12-31");
-  for (const time of ["2027-04-01T12:00:00Z", "2027-12-31T23:00:00Z"]) {
-    site.travel(time);
-    await site.check();
-    assert.equal(await site.upload(user, 100 * GB), "ok");
-  }
-  assert.equal(site.square.payments.size, 1);
-});
 
 test("5. a renewal carries on without a gap, even with no notices at all", async () => {
   const { site, user } = await bought();
@@ -93,7 +79,7 @@ test("6b. a first payment that fails never gives anything", async () => {
   const site = start();
   const user = site.addUser("ann");
   site.square.declines = true;
-  await site.buy(user, site.addPlan(100));
+  await site.buy(user, 100);
   await site.deliver(site.notice("payment.updated", "payment", [...site.square.payments.values()][0]));
   assert.equal(site.state(user).status, "ACTIVE"); // Square says so, and it's still not enough.
   assert.equal(site.state(user).state, "payment_failed");
@@ -139,16 +125,16 @@ test("10. a full refund ends paid storage, and the payment stays in the ledger",
   assert.equal(site.state(user).state, "refunded");
   assert.equal(await site.upload(user, 3 * GB), "user_full");
   const row = site.one("SELECT * FROM billing_payments");
-  assert.deepEqual([row.status, row.amount, row.refunded_amount, row.refund_status], ["COMPLETED", 500, 500, "full"]);
+  assert.deepEqual([row.status, row.amount, row.refunded_amount, row.refund_status], ["COMPLETED", 157, 157, "full"]);
   assert.equal(site.one("SELECT count(*) AS n FROM billing_payment_history").n, 2);
   assert.deepEqual(site.openProblems(), ["refunded_but_running"]); // Square would charge again next month.
 });
 
 test("10b. a small refund changes nothing, and a refund of more than half does", async () => {
   const { site, user, square, payment } = await bought();
-  await site.deliver(site.notice("refund.updated", "refund", square.refund(payment, 100)));
+  await site.deliver(site.notice("refund.updated", "refund", square.refund(payment, 50)));
   assert.equal(site.limit(user), 100 * GB);
-  await site.deliver(site.notice("refund.updated", "refund", square.refund(payment, 251)));
+  await site.deliver(site.notice("refund.updated", "refund", square.refund(payment, 79)));
   assert.equal(site.limit(user), FREE);
 });
 
@@ -176,11 +162,10 @@ test("a refund or dispute whose notice was lost is still found", async () => {
 
 test("upgrading after canceling keeps the old record, and can't be used to pay twice for the same", async () => {
   const { site, user } = await bought(50);
-  const [bigger, smaller] = [site.addPlan(100), site.addPlan(20)];
-  assert.equal((await site.buy(user, bigger)).body.code, "already_subscribed");
+  assert.equal((await site.buy(user, 100)).body.code, "already_subscribed");
   await site.request("POST", "/api/billing/cancel", user, {});
-  assert.equal((await site.buy(user, smaller)).body.code, "plan_can_wait");
-  assert.equal((await site.buy(user, bigger)).status, 200);
+  assert.equal((await site.buy(user, 50)).body.code, "plan_can_wait");
+  assert.equal((await site.buy(user, 100)).status, 200);
   assert.equal(site.limit(user), 100 * GB);
   assert.deepEqual(site.all("SELECT storage_bytes / 1000000000 AS n FROM subscriptions ORDER BY rowid").map((row) => row.n), [50, 100]);
   site.travel("2027-02-01T01:00:00Z");

@@ -9,7 +9,7 @@ import { FREE, GB, openDatabase, readMigration, start } from "./harness";
 const bought = async (options = {}) => {
   const site = start(options);
   const user = site.addUser("ann");
-  assert.equal((await site.buy(user, site.addPlan(100))).status, 200);
+  assert.equal((await site.buy(user, 100)).status, 200);
   return { site, user };
 };
 const MIGRATION = "0007_verify_subscriptions.sql";
@@ -40,13 +40,14 @@ test("the migration keeps allowances that administrators had raised, and no impo
 test("the rollback works before anyone has subscribed, and refuses afterwards", async () => {
   const undo = readFileSync(join(process.env.PROJECT!, "rollback/0006-0007.sql"), "utf8");
   const sql = openDatabase({ roomy: false });
-  sql.exec("CREATE TABLE d1_migrations (id INTEGER, name TEXT); INSERT INTO d1_migrations VALUES (6, '0006_add_subscriptions.sql'), (7, '0007_verify_subscriptions.sql')");
+  sql.exec("CREATE TABLE d1_migrations (id INTEGER, name TEXT); INSERT INTO d1_migrations VALUES (6, '0006_add_subscriptions.sql'), (7, '0007_verify_subscriptions.sql'), (8, '0008_custom_sizes.sql')");
   sql.exec(`BEGIN; ${undo} COMMIT;`);
   const old = openDatabase({ upTo: "0005", roomy: false });
   const names = (from: any) => tables(from).map((row: any) => row.name).filter((name: string) => name !== "d1_migrations");
   assert.deepEqual(names(sql), names(old));
   sql.exec(readMigration("0006_add_subscriptions.sql"));
   sql.exec(readMigration(MIGRATION));
+  sql.exec(readMigration("0008_custom_sizes.sql"));
 
   const { site, user } = await bought();
   site.sql.exec("BEGIN");
@@ -110,11 +111,40 @@ test("a database backup restores completely, and nothing paid counts until Squar
   assert.equal(restored.limit(user), FREE);
 });
 
-test("with the service's real 9.5 GB limit, a 50 GB plan can't be bought", async () => {
+test("0008 keeps the service's numbers and limit, and every trigger", () => {
+  const sql = openDatabase({ upTo: "0007", roomy: false });
+  sql.exec("UPDATE storage_totals SET used_bytes = 123, reserved_bytes = 4, unaccounted_bytes = 5, warning_bytes = 8000000000, checked_at = '2027-01-01T00:00:00.000Z', check_result = '{}'");
+  const before = { ...sql.prepare("SELECT * FROM storage_totals").get() };
+  const names = tables(sql).map((row: any) => row.name);
+  sql.exec(readMigration("0008_custom_sizes.sql"));
+  assert.deepEqual({ ...sql.prepare("SELECT * FROM storage_totals").get() }, before);
+  assert.equal(before.limit_bytes, 9_500_000_000);
+  assert.deepEqual(tables(sql).map((row: any) => row.name).filter((name: string) => name !== "trg_subscriptions_replaces_fixed"), names);
+  sql.exec("UPDATE storage_totals SET used_bytes = 9500000000");
+  assert.equal(sql.prepare("SELECT level FROM storage_totals").get()!.level, "full");
+});
+
+test("50 GB can be sold while the service stops at 9.5 GB. An administrator is told, and can then raise it", async () => {
   const site = start({ roomy: false });
-  const user = site.addUser("ann");
-  assert.equal((await site.buy(user, site.addPlan(50))).body.code, "plan_not_found");
-  assert.equal(site.square.payments.size, 0);
+  const [user, admin] = [site.addUser("ann"), site.addUser("boss", "admin")];
+  const { status, body } = await site.buy(user, 50);
+  assert.equal(status, 200);
+  assert.equal(body.readyBytes, 9_500_000_000);
+  assert.equal(site.limit(user), 50 * GB);
+  await site.check();
+  const told = site.all("SELECT user_id, body FROM notifications WHERE type LIKE 'admin_sale_%'");
+  assert.equal(told.length, 1);
+  assert.equal(told[0].user_id, "boss");
+  assert.match(told[0].body, /^50 GB for 1\.00 USD a month \(test mode\)\. The whole service still stops at 9\.5 GB/);
+
+  // The cap is still on.
+  assert.equal(await site.upload(user, 9 * GB), "ok");
+  assert.equal(await site.upload(user, 10 * GB), "service_full");
+  const limits = { warningBytes: 80 * GB, urgentBytes: 90 * GB, limitBytes: 100 * GB };
+  assert.equal((await site.request("PATCH", "/api/admin/storage", user, limits)).status, 404);
+  assert.equal((await site.request("PATCH", "/api/admin/storage", admin, limits)).status, 200);
+  assert.equal(await site.upload(user, 50 * GB), "ok");
+  assert.equal(await site.upload(user, 50 * GB + 1), "user_full");
 });
 
 test("the Cron Trigger wakes the background work", async () => {
@@ -140,6 +170,10 @@ test("the rules by themselves", () => {
   assert.equal(at("2027-01-15T00:00:00Z", { bills: [] }).accessEndsAt, null);
   // An older paid bill doesn't help once a newer one was refunded.
   assert.equal(at("2027-02-02T00:00:00Z", { chargedThrough: "2027-02-28", bills: [bill("2027-02-01", "refunded"), bill("2027-01-01", "paid")] }).accessEndsAt, null);
+  // A year, for anything billed that way.
+  const annual = { frequency: "annual", chargedThrough: "2027-12-31" };
+  assert.equal(at("2027-12-31T23:00:00Z", annual).verification, "active");
+  assert.equal(at("2027-12-31T23:00:00Z", annual).paidThrough, "2027-12-31");
   // January 31 plus a month.
   assert.equal(at("2027-02-01T00:00:00Z", { chargedThrough: null, bills: [bill("2027-01-31", "paid")] }).paidThrough, "2027-02-27");
 });

@@ -20,10 +20,5 @@ B2_APPLICATION_KEY="XXXXXXXX"
 SQUARE_ACCESS_TOKEN="XXXXXXXX"
 SQUARE_APPLICATION_ID="XXXXXXXX"
 SQUARE_LOCATION_ID="XXXXXXXX"
+SQUARE_MONTHLY_VARIATION_ID="XXXXXXXX"
 SQUARE_WEBHOOK_SIGNATURE_KEY="XXXXXXXX"
-
-# Optional: send real emails from your own computer with Mailjet. See email-setup.md. Without these, codes
-# are shown in the terminal instead. To use them, remove the # from all three and fill them in.
-# MAILJET_API_KEY=""
-# MAILJET_SECRET_KEY=""
-# EMAIL_FROM=""

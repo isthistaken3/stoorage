@@ -29,7 +29,9 @@ export interface StorageEnv extends B2Env, SquareEnv {
 export type Context = { waitUntil(promise: Promise<unknown>): void };
 type Json = Record<string, unknown>;
 
-export const MAX_TOTAL_BYTES = 9_500_000_000; // Also fixed in the database.
+/** The highest the whole service's limit can be set. The limit itself is in storage_totals, and is 9.5 GB until an administrator raises it. */
+export const MAX_TOTAL_BYTES = 1_000_000_000_000_000; // Also fixed in the database.
+export const MAX_FREE_BYTES = 9_500_000_000; // For one person's free allowance. Also fixed in the database.
 export const KEEP_DELETED_DAYS = 30; // For the recycle bin and older versions.
 const PART_SIZE = 16 * 1024 * 1024; // Files up to this size go through the Worker in one piece.
 const HOUR = 3_600_000;
@@ -987,7 +989,7 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
     const input = await readJson(request);
     const [warning, urgent, limit] = [input.warningBytes, input.urgentBytes, input.limitBytes].map(readBytes);
     if (limit > MAX_TOTAL_BYTES || warning > urgent || urgent > limit) {
-      throw new Refusal(422, "bad_limits", "The limits must go up in order, and the last can't be above 9.5 GB.");
+      throw new Refusal(422, "bad_limits", "The limits must go up in order, and the last can't be above 1,000,000 GB.");
     }
     await db.batch([
       db.prepare("UPDATE storage_totals SET warning_bytes = ?, urgent_bytes = ?, limit_bytes = ? WHERE id = 1").bind(warning, urgent, limit),
@@ -1034,7 +1036,7 @@ async function handleAdmin(request: Request, env: StorageEnv, ctx: Context, url:
   const user = path.match(/^users\/([\w-]{1,64})$/)?.[1];
   if (user && request.method === "PATCH") {
     const limit = readBytes((await readJson(request)).limitBytes);
-    if (limit > MAX_TOTAL_BYTES) throw new Refusal(422, "bad_limits", "One person's allowance can't be above 9.5 GB.");
+    if (limit > MAX_FREE_BYTES) throw new Refusal(422, "bad_limits", "One person's allowance can't be above 9.5 GB.");
     const old = await db.prepare("SELECT storage_limit_bytes AS bytes FROM users WHERE id = ?").bind(user).first<{ bytes: number }>();
     if (!old) throw notFound();
     await db.batch([

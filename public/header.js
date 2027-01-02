@@ -66,7 +66,7 @@ const accountNav = (() => {
     const link = (text, href) => Object.assign(document.createElement("a"), { textContent: text, href });
     const logOut = Object.assign(document.createElement("button"), { type: "button" });
     logOut.addEventListener("click", () => leave(logOut));
-    menu.append(link("My files", "/files/home"), link("Account settings", "/account"), logOut);
+    menu.append(link("My files", "/files/home"), link("Storage plan", "/billing"), link("Account settings", "/account"), logOut);
     const close = setUpMenu(toggle, menu);
     menu.addEventListener("click", (event) => { if (event.target.closest("a")) close(); });
     return { toggle, label, menu, logOut };

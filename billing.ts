@@ -1,13 +1,15 @@
 /**
  * Subscriptions: /api/billing/*. Buying, canceling, showing, notices from Square, and what administrators can look up.
  *
- * - The browser only sends the ID of a plan and a one-time card token. Prices and storage come from the database.
+ * - The browser sends a size in GB, the price it showed, and a one-time card token. The price charged is always worked
+ *   out here (public/pricing.js). The one from the browser is only compared, so nobody pays a price they didn't see.
  * - Nothing here decides what someone gets. billing-sync.ts asks Square, entitlements.ts has the rules, and the
  *   database checks the result on every upload.
  */
 import { isLocal, type Database } from "./auth-server";
 import { findRow, giveUp, keepNotice, linkSubscription, OPEN, processNotice, readNotice, syncSubscription, useEnvironment, type Row } from "./billing-sync";
-import { isFromSquare, Square, squareConfig, squareEnvironment, SquareError, type SquareSubscription } from "./square";
+import { BYTES_PER_GB, CURRENCY, isValidGb, MAX_GB, MIN_GB, monthlyPriceCents, storageBytes } from "./public/pricing.js";
+import { isFromSquare, monthlyVariation, Square, squareConfig, squareEnvironment, SquareError, type SquareSubscription } from "./square";
 import { audit, isoTime, jobs, readBody, readJson, Refusal, reply, requireUser, sendError, type Context, type StorageEnv } from "./storage";
 
 const HOUR = 3_600_000;
@@ -16,7 +18,6 @@ const NOTICE_TIME = 7_000; // Square allows 10 seconds for an answer.
 const MAX_TRIES_A_DAY = 10; // Each try can test a card, which is what thieves do with stolen ones.
 const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 
-interface Plan { id: string; storage_bytes: number; billing_frequency: string; price_amount: number; currency: string; square_plan_variation_id: string }
 type User = { id: string; role: string };
 
 /** One that will renew. Nobody can have two of these. */
@@ -54,6 +55,7 @@ async function submit(env: StorageEnv, square: Square, row: Row): Promise<void> 
     if (error instanceof SquareError && error.refused) {
       await giveUp(env.DB, row.id);
       await square.disableCard(row.square_card_id!).catch(() => {});
+      if (row.replaces_subscription_id) await keepOld(env, square, row.replaces_subscription_id);
       throw refusal(error);
     }
     throw new Refusal(503, "payment_unconfirmed", "Square didn't answer in time, so we don't know yet whether your subscription started. Please try again in a minute. You won't be charged twice.");
@@ -63,18 +65,38 @@ async function submit(env: StorageEnv, square: Square, row: Row): Promise<void> 
   await syncSubscription(env, square, subscription.id, "checkout").catch((error) => console.error(`Reading subscription ${row.id} failed:`, error));
 }
 
-/** Sandbox cards are free to make up, so on the live site only administrators can use them. */
+/** Stops the old subscription at the end of its paid time, so that it and its replacement can't both renew. */
+async function stopOld(env: StorageEnv, square: Square, id: string): Promise<void> {
+  const squareId = (await findRow(env.DB, id))!.square_subscription_id!;
+  if (!(await square.subscription(squareId)).canceled_date) await square.cancelSubscription(squareId);
+  await syncSubscription(env, square, squareId, "checkout");
+}
+
+/** Square refused the bigger one, so the old one carries on as before. If this fails, the page still offers to keep it. */
+async function keepOld(env: StorageEnv, square: Square, id: string): Promise<void> {
+  try {
+    const squareId = (await findRow(env.DB, id))!.square_subscription_id!;
+    const latest = await square.subscription(squareId);
+    if (latest.status === "ACTIVE" && latest.canceled_date) await square.keepSubscription(squareId, latest.version);
+    await syncSubscription(env, square, squareId, "checkout");
+  } catch (error) {
+    console.error(`Keeping subscription ${id} failed:`, error instanceof Error ? error.message : "unknown");
+  }
+}
+
+/** Whether anyone at all can buy storage. Sandbox cards are free to make up, so the live site doesn't take them from everyone. */
+const isOnSale = (env: StorageEnv, url: URL): boolean =>
+  squareConfig(env) !== null && monthlyVariation(env) !== "" && (squareEnvironment(env) === "production" || isLocal(url));
 const canBuy = (env: StorageEnv, url: URL, user: User): boolean =>
-  squareConfig(env) !== null && (squareEnvironment(env) === "production" || isLocal(url) || user.role === "admin");
+  isOnSale(env, url) || (user.role === "admin" && squareConfig(env) !== null && monthlyVariation(env) !== "");
 
 async function checkout(env: StorageEnv, ctx: Context, url: URL, user: User, input: Record<string, unknown>): Promise<Response> {
   const { DB: db } = env;
   if (!canBuy(env, url, user)) throw new Refusal(503, "not_ready", "Paid storage isn't available yet.");
   await useEnvironment(env);
   const square = new Square(env);
-  const { attemptId, planId, cardToken } = input;
-  if (typeof attemptId !== "string" || !ID.test(attemptId) || typeof planId !== "string" || !planId || planId.length > 64
-    || typeof cardToken !== "string" || !cardToken || cardToken.length > 500) {
+  const { attemptId, storageGb, priceCents, upgrade, cardToken } = input;
+  if (typeof attemptId !== "string" || !ID.test(attemptId) || typeof cardToken !== "string" || !cardToken || cardToken.length > 500) {
     throw new Refusal(422, "bad_request", "That request couldn't be read. Please reload the page and try again.");
   }
 
@@ -85,40 +107,51 @@ async function checkout(env: StorageEnv, ctx: Context, url: URL, user: User, inp
   if (row?.square_subscription_id) return showBilling(env, url, user);
 
   if (!row) {
-    const plan = await db.prepare(
-      `SELECT * FROM subscription_plans WHERE id = ? AND environment = ? AND is_available = 1
-         AND storage_bytes <= (SELECT limit_bytes FROM storage_totals WHERE id = 1)`, // Never sell more than the service can hold.
-    ).bind(planId, square.environment).first<Plan>();
-    if (!plan) throw new Refusal(404, "plan_not_found", "That plan isn't available.");
+    if (!isValidGb(storageGb)) throw new Refusal(422, "bad_size", `Please choose a whole number of GB from ${MIN_GB} to ${MAX_GB}.`);
+    const gb = storageGb as number;
+    const [bytes, price, variation] = [storageBytes(gb), monthlyPriceCents(gb), monthlyVariation(env)];
+    if (priceCents !== price) throw new Refusal(409, "price_changed", "The price has changed since this page was opened. You haven't been charged. Please reload the page to see the new price.");
 
-    const findEarlier = () => db.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND environment = ? AND ${RUNNING} ORDER BY created_at DESC LIMIT 1`)
+    const findEarlier = () => db.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND environment = ? AND ${RUNNING} ORDER BY created_at DESC, rowid DESC LIMIT 1`)
       .bind(user.id, square.environment).first<Row>();
     let earlier = await findEarlier();
+    if (earlier?.status === "INCOMPLETE") {
+      if (earlier.submitted_at) {
+        // It may have worked. Asking again with its own key finds out, without ever making a second one.
+        await submit(env, square, earlier);
+        return showBilling(env, url, user);
+      }
+      await giveUp(db, earlier.id);
+      earlier = await findEarlier();
+    }
     if (earlier?.square_subscription_id) {
       // Square knows best whether it's still running.
       await syncSubscription(env, square, earlier.square_subscription_id, "checkout");
       earlier = await findEarlier();
     }
-    if (earlier && earlier.status !== "INCOMPLETE") throw new Refusal(409, "already_subscribed", "You already have a subscription. To change plan, cancel it first. You keep what you've paid for.");
-    if (earlier?.submitted_at) {
-      // It may have worked. Asking again with its own key finds out, without ever making a second one.
-      await submit(env, square, earlier);
-      return showBilling(env, url, user);
+    if (earlier) {
+      if (upgrade !== true) throw new Refusal(409, "already_subscribed", "You already have a subscription. Please reload the page to change it.");
+      const now = await currentRow(env, user.id);
+      if (now?.id !== earlier.id || stateOf(now) !== "active") throw new Refusal(409, "not_settled", "Your current subscription has to be paid and active before you can change its size.");
     }
-    if (earlier) await giveUp(db, earlier.id);
-    // After canceling, a bigger plan can start straight away. Anything else would be paying twice for the same time.
-    if (plan.storage_bytes <= await paidBytes(db, user.id)) {
-      throw new Refusal(409, "plan_can_wait", "You still have at least this much storage paid for. You can choose this plan when that ends.");
+    // Anything that isn't bigger would be paying twice for the same time.
+    if (bytes <= await paidBytes(db, user.id)) {
+      throw new Refusal(409, "plan_can_wait", "You still have at least this much storage paid for. You can choose this size when that ends.");
     }
 
+    // Every size and price that's been sold is kept as a row, which the database compares with the subscription each time it's used.
+    const planId = `${square.environment}-${gb}gb-${price}-${variation}`;
+    await db.prepare(
+      `INSERT INTO subscription_plans (id, environment, storage_bytes, billing_frequency, price_amount, currency, square_plan_variation_id)
+       VALUES (?, ?, ?, 'monthly', ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+    ).bind(planId, square.environment, bytes, price, CURRENCY, variation).run();
     try {
       const { meta } = await db.prepare(
-        `INSERT INTO subscriptions (id, user_id, environment, plan_id, storage_bytes, billing_frequency, price_amount, currency, square_plan_variation_id)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE (SELECT count(*) FROM subscriptions WHERE user_id = ?2 AND created_at > ?10) < ${MAX_TRIES_A_DAY}
-           AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?2 AND environment = ?3 AND ${RUNNING})`,
-      ).bind(attemptId, user.id, square.environment, plan.id, plan.storage_bytes, plan.billing_frequency, plan.price_amount, plan.currency,
-        plan.square_plan_variation_id, isoTime(-24 * HOUR)).run();
-      if (!meta.changes && await findEarlier()) throw new Refusal(409, "already_subscribed", "Another payment is already under way. Please wait a moment and reload the page.");
+        `INSERT INTO subscriptions (id, user_id, environment, plan_id, storage_bytes, billing_frequency, price_amount, currency, square_plan_variation_id, replaces_subscription_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, 'monthly', ?6, ?7, ?8, ?9 WHERE (SELECT count(*) FROM subscriptions WHERE user_id = ?2 AND created_at > ?10) < ${MAX_TRIES_A_DAY}
+           AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?2 AND environment = ?3 AND ${RUNNING} AND id IS NOT ?9)`,
+      ).bind(attemptId, user.id, square.environment, planId, bytes, price, CURRENCY, variation, earlier?.id ?? null, isoTime(-24 * HOUR)).run();
+      if (!meta.changes && (await findEarlier())?.id !== earlier?.id) throw new Refusal(409, "already_subscribed", "Another payment is already under way. Please wait a moment and reload the page.");
       if (!meta.changes) throw new Refusal(429, "slow_down", "Too many tries today. Please try again tomorrow, or contact us.");
     } catch (error) {
       if (/UNIQUE constraint failed/.test(String(error))) throw new Refusal(409, "already_subscribed", "Another payment is already under way. Please wait a moment and reload the page.");
@@ -133,9 +166,12 @@ async function checkout(env: StorageEnv, ctx: Context, url: URL, user: User, inp
       const cardId = await square.saveCard(row.id, cardToken, customerId);
       await db.prepare("UPDATE subscriptions SET square_customer_id = ?, square_card_id = ? WHERE id = ? AND square_card_id IS NULL")
         .bind(customerId, cardId, row.id).run();
+      // The card is fine, so the old subscription can stop renewing. Its paid time stays, whatever happens next.
+      if (row.replaces_subscription_id) await stopOld(env, square, row.replaces_subscription_id);
     } catch (error) {
       // Nothing has been charged at this point, whatever went wrong.
       await giveUp(db, row.id);
+      if (row.replaces_subscription_id) await keepOld(env, square, row.replaces_subscription_id);
       if (error instanceof Refusal) throw error;
       console.error(`Saving a card for subscription ${row.id} failed:`, error instanceof SquareError ? error.message : error);
       throw error instanceof SquareError ? refusal(error)
@@ -147,7 +183,7 @@ async function checkout(env: StorageEnv, ctx: Context, url: URL, user: User, inp
     if (!row.submitted_at || row.status === "FAILED") throw new Refusal(409, "attempt_over", "That attempt was replaced by a newer one. You haven't been charged for it.");
   }
   await submit(env, square, row);
-  await audit(db, user.id, "subscription.started", "subscription", row.id, { plan: row.plan_id, environment: row.environment }).run();
+  await audit(db, user.id, "subscription.started", "subscription", row.id, { plan: row.plan_id, environment: row.environment, replaces: row.replaces_subscription_id }).run();
   ctx.waitUntil(jobs(env).wake()); // Makes sure the hourly check is running.
   return showBilling(env, url, user);
 }
@@ -209,21 +245,25 @@ async function showBilling(env: StorageEnv, url: URL, user: User): Promise<Respo
     await syncSubscription(env, new Square(env), row.square_subscription_id, "billing page").catch((error) => console.error("Reading a subscription failed:", error));
     row = await currentRow(env, user.id);
   }
-  const open = canBuy(env, url, user) && !(row && ["INCOMPLETE", "PENDING", "ACTIVE", "PAUSED"].includes(row.status) && !row.canceled_date);
-  const [storage, plans] = await db.batch<any>([
-    db.prepare(`SELECT e.limit_bytes AS "limit", e.free_bytes AS free, e.paid_bytes AS paid, u.used_bytes AS used, u.reserved_bytes AS reserved
+  const running = row !== null && ["INCOMPLETE", "PENDING", "ACTIVE", "PAUSED"].includes(row.status) && !row.canceled_date;
+  // Someone with a subscription can only move to a bigger one, and only once the current one is paid.
+  const open = canBuy(env, url, user) && (!running || stateOf(row!) === "active");
+  const [storage] = await db.batch<any>([
+    db.prepare(`SELECT e.limit_bytes AS "limit", e.free_bytes AS free, e.paid_bytes AS paid, u.used_bytes AS used, u.reserved_bytes AS reserved,
+        (SELECT limit_bytes FROM storage_totals WHERE id = 1) AS service
       FROM storage_entitlements e JOIN storage_usage u ON u.user_id = e.user_id WHERE e.user_id = ?`).bind(user.id),
-    db.prepare(`SELECT id, storage_bytes AS storageBytes, billing_frequency AS billingFrequency, price_amount AS amount, currency FROM subscription_plans
-      WHERE environment = ? AND is_available = 1 AND storage_bytes <= (SELECT limit_bytes FROM storage_totals WHERE id = 1)
-        AND storage_bytes > (SELECT paid_bytes FROM storage_entitlements WHERE user_id = ?)
-      ORDER BY storage_bytes, billing_frequency DESC`).bind(squareEnvironment(env), user.id),
   ]);
+  const { service, ...mine } = storage.results[0];
+  const minGb = Math.max(MIN_GB, Math.floor(mine.paid / BYTES_PER_GB) + 1);
+  const offer = open && minGb <= MAX_GB ? { minGb, maxGb: MAX_GB, upgrade: running } : null;
   return reply(200, {
-    storage: { ...storage.results[0], overLimit: storage.results[0].used > storage.results[0].limit },
+    storage: { ...mine, overLimit: mine.used > mine.limit },
     subscription: row && describe(row),
-    plans: open ? plans.results : [],
+    offer,
+    // Space is added after someone subscribes. Sizes above this can be bought, but not filled straight away.
+    readyBytes: service,
     // Both IDs are meant for browsers. The access token never leaves the server.
-    square: open && config ? { environment: config.environment, applicationId: config.applicationId, locationId: config.locationId } : null,
+    square: offer && config ? { environment: config.environment, applicationId: config.applicationId, locationId: config.locationId } : null,
   });
 }
 
@@ -349,6 +389,7 @@ export async function handleBilling(request: Request, env: StorageEnv, ctx: Cont
   const at = `${request.method} ${url.pathname.slice("/api/billing".length).replace(/^\/|\/+$/g, "")}`;
   try {
     if (at.endsWith(" webhook")) return await receiveNotice(request, env, ctx); // Signed by Square, so there's no sign-in to check.
+    if (at === "GET offer") return reply(200, { available: isOnSale(env, url) }); // For visitors who aren't logged in.
     const user = await requireUser(request, env, url);
     const admin = url.pathname.match(/^\/api\/billing\/admin(?:\/([\w-]{1,64}))?\/?$/);
     if (admin) return await handleAdmin(request, env, user, admin[1] ?? "");

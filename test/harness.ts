@@ -10,6 +10,8 @@ import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import worker from "../index";
 import { reconcile } from "../billing-sync";
+// @ts-ignore: plain JavaScript, because the browser loads the same file.
+import { monthlyPriceCents } from "../public/pricing.js";
 import { StorageJobs } from "../storage-jobs";
 
 export const GB = 1_000_000_000;
@@ -40,7 +42,7 @@ export function openDatabase({ roomy = true, upTo = "9999" } = {}) {
   return sql;
 }
 export const migrations = () => readdirSync(join(PROJECT, "migrations")).filter((file) => file.endsWith(".sql")).sort();
-/** The service as a whole is limited to 9.5 GB, so bigger plans can only be tried with that limit out of the way. */
+/** The service as a whole starts at 9.5 GB, so filling bigger sizes can only be tried with that limit out of the way. */
 export const readMigration = (file: string, roomy = false) => {
   const text = readFileSync(join(PROJECT, "migrations", file), "utf8");
   return roomy ? text.replaceAll("9500000000", "95000000000000") : text;
@@ -97,6 +99,8 @@ export class FakeSquare {
   /** "down": no answer. "silent": does what was asked, but the answer never arrives. */
   mode: "up" | "down" | "silent" = "up";
   declines = false;
+  /** Says no to starting any subscription. */
+  refuses = false;
   calls: string[] = [];
   private number = 0;
   private id = (kind: string) => `${kind}-${++this.number}`;
@@ -128,6 +132,7 @@ export class FakeSquare {
     }
     if (kind === "cards") return ok({ card: { id } });
     if (method === "POST" && path === "subscriptions") {
+      if (this.refuses) return no(400, "INVALID_CARD_DATA", "PAYMENT_METHOD_ERROR");
       return ok({ subscription: once(() => {
         const item: any = {
           id: this.id("subscription"), customer_id: body.customer_id, plan_variation_id: body.plan_variation_id, status: "ACTIVE", start_date: today(), version: 1,
@@ -240,7 +245,7 @@ export function start(options: { roomy?: boolean; vars?: Record<string, string>;
   const allow = { limit: async () => ({ success: true }) };
   const person = (cookie: string) => sql.prepare("SELECT id, role FROM users WHERE id = ?").get(cookie.replace("user=", "")) as any;
   const env: any = {
-    DB: d1(sql), SQUARE_ENVIRONMENT: "sandbox", SQUARE_ACCESS_TOKEN: "token", SQUARE_APPLICATION_ID: "sandbox-app", SQUARE_LOCATION_ID: "location", SQUARE_WEBHOOK_SIGNATURE_KEY: KEY,
+    DB: d1(sql), SQUARE_ENVIRONMENT: "sandbox", SQUARE_ACCESS_TOKEN: "token", SQUARE_APPLICATION_ID: "sandbox-app", SQUARE_LOCATION_ID: "location", SQUARE_MONTHLY_VARIATION_ID: "variation-monthly", SQUARE_WEBHOOK_SIGNATURE_KEY: KEY,
     SQUARE_WEBHOOK_URL: HOOK, BILLING_GRACE_DAYS: "7", BILLING_VERIFY_HOURS: "72", INTEREST_LIMITER: allow, STORAGE_LIMITER: allow, BILLING_LIMITER: allow,
     AUTH: { idFromName: () => ({}), get: () => ({ whoIs: async (cookie: string) => person(cookie) ?? null }) },
     STORAGE_JOBS: { idFromName: () => ({}), get: () => ({ wake: async () => { env.woken = true; } }) },
@@ -260,13 +265,15 @@ export function start(options: { roomy?: boolean; vars?: Record<string, string>;
   };
 
   const addUser = (id: string, role = "user") => { sql.prepare("INSERT INTO users (id, email, display_name, role) VALUES (?, ?, ?, ?)").run(id, `${id}@example.com`, id, role); return id; };
+  /** A row like the ones checkouts make, for making up records by hand. */
   const addPlan = (gigabytes: number, frequency = "monthly", cents = gigabytes * 5) => {
     const id = `${gigabytes}-${frequency}-${cents}`;
     sql.prepare("INSERT INTO subscription_plans (id, environment, storage_bytes, billing_frequency, price_amount, square_plan_variation_id, is_available) VALUES (?, 'sandbox', ?, ?, ?, ?, 1)")
       .run(id, gigabytes * GB, frequency, cents, `variation-${frequency}`);
     return id;
   };
-  const buy = (user: string, planId: string, more: object = {}) => request("POST", "/api/billing/checkout", user, { attemptId: randomUUID(), planId, cardToken: "ok", ...more });
+  /** As the page does it. */
+  const buy = (user: string, storageGb: number, more: object = {}) => request("POST", "/api/billing/checkout", user, { attemptId: randomUUID(), storageGb, priceCents: monthlyPriceCents(storageGb), cardToken: "ok", ...more });
 
   /** Really asks to upload this much, then lets the space go again. Returns "ok", or why not. */
   const upload = async (user: string, bytes: number, more: object = {}): Promise<string> => {

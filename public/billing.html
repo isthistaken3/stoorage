@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="See, change or cancel your Kivero Storage subscription.">
+  <meta name="description" content="Choose exactly how much cloud storage you need, from 50 GB for $1 a month up to 1.5 TB. See, change or cancel your subscription.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0f1113">
   <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <title>Subscription | Kivero Storage</title>
+  <title>Choose your storage | Kivero Storage</title>
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <script src="/contact.js" defer></script>
   <script src="/header.js" defer></script>
   <script src="/script.js" defer></script>
-  <script src="/billing.js" defer></script>
+  <script src="/billing.js" type="module"></script>
 </head>
 <body>
   <header class="site-header">
@@ -53,24 +53,48 @@
 
       <div class="form-card" id="billing" hidden>
         <h1>Your subscription</h1>
-        <p class="notice" id="sandbox-note" hidden>Test mode: no real money is charged, and real cards don't work.</p>
         <dl class="account-details" id="billing-details"></dl>
         <p class="notice" id="billing-note" hidden></p>
         <p class="notice" id="over-limit" hidden>You're using more than your allowance. You can still open, download and delete your files, but you can't upload more until there's room.</p>
         <div class="account-options">
           <a class="button button-primary" id="pay-bill" target="_blank" rel="noopener" hidden>Pay with Square</a>
+          <button class="button button-primary" type="button" id="change" aria-expanded="false" aria-controls="subscribe" hidden>Get more storage</button>
           <button class="button button-plain" type="button" id="keep" hidden>Keep my subscription</button>
           <button class="button button-plain" type="button" id="cancel" hidden>Cancel subscription</button>
         </div>
-        <p id="no-plans" hidden>Paid storage isn't available yet.</p>
-        <form id="subscribe" hidden>
-          <h2>Get more storage</h2>
-          <div class="field"><label class="field-label" for="plan">Plan</label><select id="plan" required></select></div>
-          <div class="field"><span class="field-label">Card</span><div class="card-form" id="card"></div></div>
-          <p class="form-consent">You'll be charged this price now, and again each month or year until you cancel. Square handles the payment, and Kivero never sees your card number.</p>
-          <button class="button button-primary" type="submit" id="pay" disabled>Subscribe</button>
-        </form>
+        <p id="at-most" hidden>You have the biggest size sold here. Need more? <a class="inline-link" href="/contact" target="_blank" rel="noopener" data-contact="More than 1.5 TB of storage">Contact us</a>.</p>
+        <p id="smaller" hidden>To move to a smaller size, cancel first. You keep what you've paid for until it ends, and can then choose any size. Your files stay.</p>
       </div>
+
+      <form class="form-card" id="subscribe" novalidate hidden>
+        <h1 id="subscribe-title">Choose your storage</h1>
+        <p>Pick any size up to 1.5 TB. The price follows along.</p>
+        <p class="notice" id="sandbox-note" hidden>Test mode: no real money is charged, and real cards don't work.</p>
+        <p class="size-shown" aria-live="polite"><strong id="size-shown">50 GB</strong><span><b id="price-shown">$1.00</b> / month</span></p>
+        <div class="field size-slider">
+          <label class="field-label" for="size-range">Storage</label>
+          <input type="range" id="size-range" min="0" max="100000" step="1" value="0" aria-describedby="size-help">
+          <div class="size-ends" aria-hidden="true"><span id="size-min">50 GB</span><span>1.5 TB</span></div>
+        </div>
+        <div class="field" id="size-field">
+          <label class="field-label" for="size">Exact size in GB</label>
+          <input type="number" id="size" inputmode="numeric" min="50" max="1500" step="1" value="50" required aria-describedby="size-help size-error">
+          <p class="field-hint" id="size-help">Any whole number. 1 TB is 1,000 GB.</p>
+          <p class="field-error" id="size-error" role="alert" hidden></p>
+        </div>
+        <p class="size-more">Need more than 1.5 TB? <a class="inline-link" href="/contact" target="_blank" rel="noopener" data-contact="More than 1.5 TB of storage">Contact us</a> and tell us how much.</p>
+        <p class="notice" id="not-ready" hidden>We add space as people subscribe. Right after you pay, big uploads may have to wait until yours is ready.</p>
+        <div id="checkout" hidden>
+          <div class="field"><span class="field-label">Card</span><div class="card-form" id="card"></div></div>
+          <p class="form-consent" id="consent"></p>
+          <button class="button button-primary" type="submit" id="pay" disabled>Subscribe</button>
+        </div>
+        <div id="log-in-first" hidden>
+          <p class="form-consent">You'll need an account first. Creating one is free, and your size is remembered.</p>
+          <a class="button button-primary" href="/account?next=billing#sign-up">Log in or sign up to subscribe</a>
+        </div>
+        <p class="notice" id="not-on-sale" hidden>Paid storage isn't open yet, so this can't be bought today. These are the prices it will have. A free account comes with 2 GB.</p>
+      </form>
     </section>
   </main>
   <footer class="site-footer">

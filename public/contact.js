@@ -7,7 +7,7 @@
  * has no email program set.
  *
  * A link in the HTML has data-contact="<subject>", and can have data-message, data-code, data-status and
- * data-reference.
+ * data-reference. One that isn't about a problem can have data-text instead, which is the whole message.
  */
 /** The likely cause, from the kind of reply. Status 0 means there was none. */
 const causeOf = (status) => {
@@ -41,8 +41,9 @@ const browserName = ({ userAgent, maxTouchPoints, brave } = navigator) => {
   return `${browser ? `${browser[0]} ${userAgent.match(browser[1])[1]}` : "Unknown browser"} on ${system?.[0] ?? "an unknown system"}`;
 };
 
-/** The subject and text of an email. `problem` can have message, code, status, detail and reference. */
+/** The subject and text of an email. `problem` can have message, code, status, detail and reference, or just text. */
 const contactEmail = (subject, problem = {}) => {
+  if (problem.text) return { subject: `Storage: ${subject}`, body: problem.text };
   const { message, code, status, detail, reference } = problem;
   const facts = [
     ["Error", message], ["Likely cause", causeOf(status)], ["Error code", code], ["Status", status || ""], ["Technical detail", detail],
@@ -63,7 +64,7 @@ for (const type of ["pointerdown", "click"]) {
   document.addEventListener(type, (event) => {
     const link = event.target.closest?.("a[data-contact]");
     if (!link) return;
-    const { contact, message, code, status, reference } = link.dataset;
-    link.href = contactAddress(contact, { message, code, reference, status: status === undefined ? undefined : Number(status) });
+    const { contact, text, message, code, status, reference } = link.dataset;
+    link.href = contactAddress(contact, { text, message, code, reference, status: status === undefined ? undefined : Number(status) });
   }, true);
 }

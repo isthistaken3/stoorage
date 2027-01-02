@@ -34,6 +34,7 @@ export interface Row {
   unpaid_invoice_url: string | null; last_payment_failed_at: string | null; last_payment_failure_code: string | null;
   square_version: number | null; synced_at: string | null; created_at: string; verification: string; verified_until: string | null;
   last_attempt_at: string | null; last_error: string | null; cancel_requested_at: string | null; ended_at: string | null;
+  replaces_subscription_id: string | null;
 }
 
 export const OPEN = "('INCOMPLETE', 'PENDING', 'ACTIVE', 'PAUSED')";
@@ -77,6 +78,16 @@ export function recordAllowances(db: Database, source: string, userId: string | 
     db.prepare(`UPDATE users SET subscription_status = ${SUMMARY} WHERE (?1 IS NULL OR id = ?1) AND subscription_status <> ${SUMMARY}`).bind(userId),
   ];
 }
+
+/**
+ * Tells administrators about a first payment, once. It also says when the service can't hold what was sold, because
+ * space is only added after someone has paid for it.
+ */
+const announceSale = (db: Database, row: Row): Statement => db.prepare(
+  `INSERT INTO notifications (user_id, type, title, body, link) SELECT u.id, ?1, 'Someone paid for storage', ?2 || (SELECT CASE WHEN limit_bytes < ?3
+       THEN ' The whole service still stops at ' || (limit_bytes / 1000000000.0) || ' GB, so raise the cap at Backblaze and then the limit in Settings.' ELSE '' END FROM storage_totals WHERE id = 1), '/files/settings'
+     FROM users u WHERE u.role = 'admin' AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.type = ?1)`,
+).bind(`admin_sale_${row.id}`, `${row.storage_bytes / 1e9} GB for ${(row.price_amount / 100).toFixed(2)} ${row.currency} a month${row.environment === "sandbox" ? " (test mode)" : ""}.`, row.storage_bytes);
 
 const report = (db: Database, subject: string, kind: string, userId: string | null, details: object, resolved = false): Statement => resolved
   ? db.prepare("INSERT INTO billing_discrepancies (subject, kind, user_id, details, resolved_at) VALUES (?, ?, ?, ?, ?)")
@@ -281,6 +292,7 @@ async function readAndSave(env: StorageEnv, square: Square, row: Row, asked: str
       subscription.status === "ACTIVE" && !canceledDate && charged ? addDays(charged, 1) : null, verdict.accessEndsAt,
       verdict.paidBill, paidAt ? new Date(paidAt).toISOString() : null, upToDate ? null : newest?.public_url ?? null, upToDate ? 1 : 0, subscription.card_id ?? null,
       subscription.version ?? 0, asked, row.id, verdict.verification, new Date(Date.parse(asked) + readVerifyTime(env.BILLING_VERIFY_HOURS)).toISOString(), running ? 1 : 0),
+    ...(verdict.paidBill && !row.last_paid_invoice_id ? [announceSale(db, row)] : []),
     ...problems.map(([kind, details]) => report(db, row.id, kind, row.user_id, details)),
     resolve(db, row.id, problems.map(([kind]) => kind)),
     resolve(db, squareId),
