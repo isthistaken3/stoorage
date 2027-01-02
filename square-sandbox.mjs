@@ -75,7 +75,7 @@ if (process.argv[2] === "renewal") {
   }
   console.log(`For .dev.vars, and for wrangler.jsonc while the live site is in test mode:\n  SQUARE_MONTHLY_VARIATION_ID="${variations.MONTHLY}"\n`);
 
-  const { customer } = await call("POST", "customers", { idempotency_key: randomUUID(), given_name: "Sandbox test", email_address: "sandbox-test@example.com", reference_id: randomUUID() });
+  const { customer } = await call("POST", "customers", { idempotency_key: randomUUID(), given_name: "Sandbox test", email_address: "director.camera.d@gmail.com", reference_id: randomUUID() });
   const { card } = await call("POST", "cards", { idempotency_key: randomUUID(), source_id: "cnon:card-nonce-ok", card: { customer_id: customer.id } });
   const create = (variation, cardId, key = randomUUID()) => call("POST", "subscriptions", {
     idempotency_key: key, location_id: location, plan_variation_id: variation, customer_id: customer.id, card_id: cardId, price_override_money: PRICE, timezone: "UTC", source: { name: "Kivero Storage (1000 bytes)" },
